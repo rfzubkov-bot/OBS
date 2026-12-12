@@ -1,0 +1,569 @@
+package com.wdtt.client.ui.home
+
+import androidx.compose.material.icons.outlined.Add
+
+import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material.icons.outlined.LocalCafe
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.foundation.layout.width
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.Icons
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.wdtt.client.MainActivity
+import com.wdtt.client.ProfilesStore
+import com.wdtt.client.SettingsStore
+import com.wdtt.client.TunnelManager
+import com.wdtt.client.lite.LiteSettings
+import com.wdtt.client.lite.PowerLevel
+import com.wdtt.client.lite.SubscriptionText
+import com.wdtt.client.lite.SubscriptionTone
+import com.wdtt.client.lite.TunnelActions
+import com.wdtt.client.ui.components.layout.ArdttBottomChrome
+import com.wdtt.client.ui.profiles.ProfileSheet
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+
+internal object ToneColors {
+    val Warn = Color(0xFFF59E0B)
+    val Critical = Color(0xFFEF4444)
+}
+
+/** Перевод разработчику через СБП: страница Т-Банка с выбором банка. */
+private const val DONATE_URL =
+    "https://t.tb.ru/c2c-qr-choose-bank?requisiteNumber=+79270029393&bankCode=100000000004"
+
+@Composable
+fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddProfile: () -> Unit = onOpenProfiles) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val lite = remember { LiteSettings(context) }
+    val profilesStore = remember { ProfilesStore(context) }
+
+    val running by TunnelManager.running.collectAsStateWithLifecycle()
+    val connecting by TunnelManager.isConnecting.collectAsStateWithLifecycle()
+    val reconnecting by TunnelManager.isReconnecting.collectAsStateWithLifecycle()
+    val since by TunnelManager.connectedSinceMs.collectAsStateWithLifecycle()
+    val ping by TunnelManager.pingMs.collectAsStateWithLifecycle()
+    val downMb by TunnelManager.trafficDownMb.collectAsStateWithLifecycle()
+    val upMb by TunnelManager.trafficUpMb.collectAsStateWithLifecycle()
+    val downActive by TunnelManager.downActive.collectAsStateWithLifecycle()
+    val upActive by TunnelManager.upActive.collectAsStateWithLifecycle()
+    val linkProblem by TunnelManager.linkProblem.collectAsStateWithLifecycle()
+    val trustedPause by TunnelManager.trustedPause.collectAsStateWithLifecycle()
+    val state = when {
+        connecting || reconnecting -> TunnelUiState.Connecting
+        running && linkProblem != null -> TunnelUiState.Connecting
+        running -> TunnelUiState.On
+        else -> TunnelUiState.Off
+    }
+
+    // Null until the saved level is read: the card and the button appear with the right
+    // colors at once instead of sliding over from the default level.
+    val levelLoaded by lite.powerLevel.collectAsStateWithLifecycle(null)
+    val level = levelLoaded ?: PowerLevel.Default
+    // Slider thumb position, shared by the power card and the connect button.
+    val powerPos = remember(levelLoaded != null) { androidx.compose.animation.core.Animatable(level.ordinal / 2f) }
+    val warnDays by lite.warnDays.collectAsStateWithLifecycle(LiteSettings.DEFAULT_WARN_DAYS)
+    val profileId by settingsStore.currentProfileId.collectAsStateWithLifecycle("")
+    val profiles by profilesStore.profiles.collectAsStateWithLifecycle(emptyList())
+    val profile = profiles.firstOrNull { it.id == profileId }
+    val subFlow = remember(profileId) { if (profileId.isBlank()) flowOf(null) else lite.subscription(profileId) }
+    val sub by subFlow.collectAsState(null)
+    val subView = SubscriptionText.view(sub, warnDays)
+
+    // Once: the network type for the weak-network pause (on by default).
+    val phoneStateAsk = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { }
+    LaunchedEffect(Unit) {
+        val asked = lite.phoneStateAsked.first()
+        if (!asked && lite.pauseOnWeak.first() && !com.wdtt.client.lite.WeakNetworkPermission.granted(context)) {
+            lite.markPhoneStateAsked()
+            phoneStateAsk.launch(android.Manifest.permission.READ_PHONE_STATE)
+        }
+    }
+    var sheetOpen by remember { mutableStateOf(false) }
+    var logsOpen by remember { mutableStateOf(false) }
+    var donateOpen by remember { mutableStateOf(false) }
+
+    // A failed start ends quietly in the engine; show its reason once.
+    val fatal by TunnelManager.lastFatalError.collectAsStateWithLifecycle()
+    LaunchedEffect(fatal) {
+        val reason = fatal ?: return@LaunchedEffect
+        Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
+        // The binding can be reset right in the profile sheet.
+        if (reason.contains("другому устройству")) sheetOpen = true
+    }
+
+    // The home screen widget mirrors level, profile and state.
+    LaunchedEffect(level, profile?.name, state, ping) { com.wdtt.client.TunnelWidgetProvider.refresh(context) }
+
+    // Real connection stages from the client, for the ring and the line under the button.
+    val pipeline by TunnelManager.connectionPipeline.collectAsStateWithLifecycle()
+    val stageView = com.wdtt.client.lite.ConnectionStages.view(pipeline)
+        ?.takeIf { state == TunnelUiState.Connecting || it.failed }
+
+    // Vibration on results: connected, or an attempt that ended without connecting.
+    val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
+    var prevState by remember { mutableStateOf(state) }
+    LaunchedEffect(state) {
+        when {
+            state == TunnelUiState.On && prevState != TunnelUiState.On -> haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
+            state == TunnelUiState.Off && prevState == TunnelUiState.Connecting -> haptics.perform(com.wdtt.client.ui.motion.Haptic.Reject)
+        }
+        prevState = state
+    }
+
+    // Refresh the subscription once the tunnel is up: the server is surely reachable then.
+    LaunchedEffect(state, profileId) {
+        if (state == TunnelUiState.On && profileId.isNotBlank()) TunnelActions.refreshSubscription(context, profileId)
+    }
+
+    // One screen without scrolling: stats on top, the big button in the middle, power at the bottom.
+    Column(
+        Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(horizontal = 16.dp)
+            .padding(top = 20.dp, bottom = ArdttBottomChrome.navigationReserve() + 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(Modifier.fillMaxWidth().widthIn(max = 460.dp), verticalAlignment = Alignment.CenterVertically) {
+            com.wdtt.client.ui.components.control.FitText(
+                "OBS",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Start,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+                    .pointerInput(Unit) { detectTapGestures(onLongPress = { haptics.perform(com.wdtt.client.ui.motion.Haptic.LongPress); logsOpen = true }) },
+            )
+            ProfileChip(
+                name = profile?.name?.let { com.wdtt.client.lite.CountryFlag.withFlag(it) } ?: "Нет профиля",
+                value = if (profile == null) null else subView.short,
+                tone = if (profile == null) SubscriptionTone.Unknown else subView.tone,
+                ping = if (state == TunnelUiState.On) ping else 0L,
+                onClick = { if (profile == null) onAddProfile() else sheetOpen = true },
+            )
+            com.wdtt.client.ui.components.control.ArdttButton(
+                icon = Icons.Outlined.LocalCafe,
+                contentDescription = "Угостить разработчика кофе",
+                variant = com.wdtt.client.ui.components.control.ArdttButtonVariant.Icon,
+                onClick = { donateOpen = true },
+            )
+            com.wdtt.client.ui.components.control.ArdttButton(
+                icon = androidx.compose.material.icons.Icons.Outlined.Add,
+                contentDescription = "Добавить ключ",
+                variant = com.wdtt.client.ui.components.control.ArdttButtonVariant.Icon,
+                onClick = onAddProfile,
+            )
+        }
+
+        Spacer(Modifier.height(20.dp))
+        StatsRow(
+            visible = state == TunnelUiState.On,
+            sinceMs = since,
+            traffic = Traffic(downMb, upMb, downActive, upActive),
+            arrowColor = lerp(
+                lerp(levelColors(PowerLevel.Stable).accent, levelColors(PowerLevel.Balanced).accent, (powerPos.value * 2f).coerceIn(0f, 1f)),
+                levelColors(PowerLevel.Maximum).neon[1],
+                ((powerPos.value - 0.5f) * 2f).coerceIn(0f, 1f),
+            ),
+            ping = ping,
+        )
+
+        Spacer(Modifier.weight(1f))
+        // The button is drawn 15% larger; the box reserves the larger size.
+        Box(Modifier.size(272.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.graphicsLayer { scaleX = 1.15f; scaleY = 1.15f }) {
+                ConnectButton(
+                    state = state,
+                    blend = powerPos.value,
+                    stages = stageView,
+                    onClick = {
+                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
+                        when {
+                            trustedPause != null -> TunnelActions.disconnect(context)
+                            state == TunnelUiState.Off -> {
+                                val activity = context as? MainActivity ?: return@ConnectButton
+                                TunnelActions.connect(activity) { problem ->
+                                    when (problem) {
+                                        TunnelActions.Problem.NoProfile -> {
+                                            Toast.makeText(context, "Профиль не выбран.", Toast.LENGTH_SHORT).show()
+                                            onOpenProfiles()
+                                        }
+                                        TunnelActions.Problem.NoCallLink -> {
+                                            Toast.makeText(context, "Для подключения нужна ссылка на звонок VK.", Toast.LENGTH_LONG).show()
+                                            sheetOpen = true
+                                        }
+                                    }
+                                }
+                            }
+                            else -> TunnelActions.disconnect(context)
+                        }
+                    },
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        StatusLine(state, level, stageView, when {
+            trustedPause != null -> "Пауза: доверенная сеть «$trustedPause»"
+            reconnecting -> "Переподключение…"
+            running -> linkProblem
+            else -> null
+        })
+        Spacer(Modifier.weight(1f))
+        PowerCard(
+            level = level,
+            locked = connecting,
+            onLevelChange = { new ->
+                scope.launch {
+                    lite.savePowerLevel(new)
+                    // Connected: the streams restart with the new power, the VPN stays up.
+                    if (running) {
+                        settingsStore.saveWorkersPerHash(new.workers)
+                        TunnelManager.changeWorkers(new.workers)
+                    }
+                }
+            },
+            modifier = Modifier.widthIn(max = 460.dp),
+            pos = powerPos,
+            compact = true,
+        )
+    }
+
+    if (logsOpen) LogsSheet(onDismiss = { logsOpen = false })
+
+    if (donateOpen) {
+        com.wdtt.client.ui.components.surface.ArdttDialog(
+            title = "Кофе разработчику",
+            onDismissRequest = { donateOpen = false },
+            confirmAction = com.wdtt.client.ui.components.surface.ArdttDialogAction("Перевести", onClick = {
+                donateOpen = false
+                try {
+                    context.startActivity(
+                        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(DONATE_URL))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                } catch (_: android.content.ActivityNotFoundException) {
+                    Toast.makeText(context, "Не найден браузер, чтобы открыть ссылку", Toast.LENGTH_SHORT).show()
+                }
+            }),
+            dismissAction = com.wdtt.client.ui.components.surface.ArdttDialogAction("Закрыть", onClick = { donateOpen = false }),
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    "Если OBS выручает — можно угостить разработчика кофе. Нажмите «Перевести» и выберите свой банк или отсканируйте QR в приложении банка (СБП).",
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                Spacer(Modifier.height(16.dp))
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(com.wdtt.client.R.drawable.sbp_donate_qr),
+                    contentDescription = "QR-код СБП для перевода",
+                    modifier = Modifier
+                        .size(240.dp)
+                        .background(Color.White, androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                        .padding(8.dp),
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Спасибо, что пользуетесь OBS 💙",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
+        }
+    }
+
+
+    // The app crashed last time: show what happened so it can be sent to the developer.
+    var crash by remember { mutableStateOf(com.wdtt.client.lite.CrashLog.read(context)) }
+    crash?.let { text ->
+        com.wdtt.client.ui.components.surface.ArdttDialog(
+            title = "Приложение было закрыто из-за ошибки",
+            onDismissRequest = { com.wdtt.client.lite.CrashLog.clear(context); crash = null },
+            confirmAction = com.wdtt.client.ui.components.surface.ArdttDialogAction("Скопировать", onClick = {
+                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Ошибка OBS", text))
+                Toast.makeText(context, "Текст ошибки скопирован.", Toast.LENGTH_SHORT).show()
+                com.wdtt.client.lite.CrashLog.clear(context)
+                crash = null
+            }),
+            dismissAction = com.wdtt.client.ui.components.surface.ArdttDialogAction("Закрыть", onClick = {
+                com.wdtt.client.lite.CrashLog.clear(context); crash = null
+            }),
+        ) {
+            Text(
+                text.lineSequence().take(14).joinToString("\n"),
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            )
+        }
+    }
+
+    if (sheetOpen && profile != null) {
+        ProfileSheet(
+            profile = profile,
+            isActive = true,
+            ping = if (state == TunnelUiState.On) ping else 0L,
+            onDismiss = { sheetOpen = false },
+            onOtherProfiles = { sheetOpen = false; onOpenProfiles() },
+        )
+    }
+}
+
+@Composable
+private fun ProfileChip(name: String, value: String?, tone: SubscriptionTone, ping: Long, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val toneColor = when (tone) {
+        SubscriptionTone.Warn -> ToneColors.Warn
+        SubscriptionTone.Critical, SubscriptionTone.Expired -> ToneColors.Critical
+        else -> null
+    }
+    val bg by animateColorAsState(
+        toneColor?.copy(alpha = 0.3f)?.compositeOver(scheme.surface) ?: scheme.surfaceVariant,
+        tween(300), label = "chip",
+    )
+    val dot by animateColorAsState(PingColors.of(ping) ?: scheme.outline.copy(alpha = 0.5f), tween(300), label = "dot")
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .clickable(role = Role.Button, onClickLabel = "Открыть сведения о профиле", onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.size(8.dp).background(dot, CircleShape))
+        Text(
+            name, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 140.dp),
+        )
+        if (value != null) {
+            Text("· $value", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun StatusLine(state: TunnelUiState, level: PowerLevel, stage: com.wdtt.client.lite.StageView?, problem: String?) {
+    val colors = levelColors(level)
+    val scheme = MaterialTheme.colorScheme
+    val led = when (state) {
+        TunnelUiState.Off -> scheme.outline.copy(alpha = 0.5f)
+        else -> if (level == PowerLevel.Maximum) colors.neon[1] else colors.accent
+    }
+    val failed = stage?.failed == true
+    val ledColor by animateColorAsState(if (failed) PingColors.Bad else led, tween(300), label = "led")
+    val text = when {
+        stage != null -> com.wdtt.client.lite.ConnectionStages.line(stage)
+        state == TunnelUiState.Off -> problem ?: "Не подключено"
+        state == TunnelUiState.Connecting -> problem ?: "Подключение…"
+        else -> "Подключено"
+    }
+    // Shown while connecting: which stage out of how many.
+    val counter = stage?.takeIf { !it.failed && it.index < it.total }?.let { "${it.index + 1} из ${it.total}" }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(8.dp).background(ledColor, CircleShape))
+        androidx.compose.animation.AnimatedContent(
+            targetState = text,
+            transitionSpec = {
+                (androidx.compose.animation.fadeIn(tween(260, 100)) togetherWith androidx.compose.animation.fadeOut(tween(160)))
+                    .using(androidx.compose.animation.SizeTransform(clip = false))
+            },
+            label = "stage",
+        ) { t ->
+            Text(
+                t,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (failed) PingColors.Bad else scheme.onSurfaceVariant,
+            )
+        }
+        if (counter != null) {
+            Text(counter, style = MaterialTheme.typography.bodySmall, color = scheme.outline)
+        }
+    }
+}
+
+/** Session traffic for the middle tile. */
+private data class Traffic(val downMb: Double?, val upMb: Double?, val downActive: Boolean, val upActive: Boolean)
+
+/** Uptime, traffic, ping. Space is reserved even when hidden, so the screen does not jump. */
+@Composable
+private fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowColor: Color, ping: Long) {
+    val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(400), label = "stats")
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(visible) {
+        while (visible) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    val uptime = if (visible && sinceMs > 0) {
+        val s = ((now - sinceMs) / 1000).coerceAtLeast(0)
+        if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)
+    } else "00:00"
+    Row(
+        Modifier
+            .widthIn(max = 340.dp)
+            .fillMaxWidth()
+            .graphicsLayer {
+                this.alpha = alpha
+                translationY = (1f - alpha) * 10.dp.toPx()
+            },
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        StatTile("Время", uptime, null, Modifier.weight(1f))
+        TrafficTile(traffic, arrowColor, Modifier.weight(1f))
+        StatTile("Пинг", if (ping > 0) "$ping мс" else "—", PingColors.of(ping), Modifier.weight(1f))
+    }
+}
+
+private fun formatMb(mb: Double): String = when {
+    mb >= 1024 -> "%.1f ГБ".format(mb / 1024).replace('.', ',')
+    mb >= 10 -> "${mb.toInt()} МБ"
+    else -> "%.1f МБ".format(mb).replace('.', ',')
+}
+
+/**
+ * Total session traffic with two arrows. An arrow lights up and keeps drifting in its
+ * direction while data moves that way; idle, it fades back.
+ */
+@Composable
+private fun TrafficTile(traffic: Traffic, accent: Color, modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val total = traffic.downMb?.let { it + (traffic.upMb ?: 0.0) }
+    val motion = rememberMotionScale()
+    val t = rememberInfiniteTransition(label = "traffic")
+    val drift by t.animateFloat(
+        0f, 1f,
+        infiniteRepeatable(tween((900 / motion.coerceAtLeast(0.01f)).toInt(), easing = LinearEasing), RepeatMode.Restart),
+        label = "drift",
+    )
+    Column(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(scheme.surfaceVariant)
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text("Трафик", fontSize = 11.sp, color = scheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy((-3).dp)) {
+                FlowArrow(down = true, active = traffic.downActive, accent = accent, drift = drift)
+                FlowArrow(down = false, active = traffic.upActive, accent = accent, drift = drift)
+            }
+            Text(
+                total?.let { formatMb(it) } ?: "—",
+                fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface, maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FlowArrow(down: Boolean, active: Boolean, accent: Color, drift: Float) {
+    val idle = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+    val on by animateFloatAsState(if (active) 1f else 0f, tween(500), label = "arrow")
+    val color = lerp(idle, accent, on)
+    // Moves a few px in its direction and fades at the end of each stroke, like a stream.
+    val shift = (drift - 0.5f) * 5f * on * (if (down) 1f else -1f)
+    val a = 1f - on * 0.55f * kotlin.math.abs(drift - 0.5f) * 2f
+    Icon(
+        if (down) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
+        contentDescription = if (down) "Загрузка" else "Отдача",
+        tint = color,
+        modifier = Modifier
+            .size(15.dp)
+            .graphicsLayer {
+                translationY = shift.dp.toPx()
+                alpha = a
+            },
+    )
+}
+
+@Composable
+private fun StatTile(label: String, value: String, dot: Color?, modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(scheme.surfaceVariant)
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(label, fontSize = 11.sp, color = scheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (dot != null) Box(Modifier.size(7.dp).background(dot, CircleShape))
+            Text(value, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface, maxLines = 1)
+        }
+    }
+}

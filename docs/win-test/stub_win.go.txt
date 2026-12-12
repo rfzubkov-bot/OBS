@@ -1,0 +1,10 @@
+package main
+
+import (
+	"errors"
+	"net"
+	"os"
+)
+
+func listenUDP(addr string) (net.PacketConn, error) { return net.ListenPacket("udp", addr) }
+func recvTunFD(sockPath string) (*os.File, error)   { return nil, errors.New("windows") }

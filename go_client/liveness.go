@@ -1,0 +1,236 @@
+package main
+
+// Проверка живости потока (воркера) и расписание keepalive.
+//
+// Туннель — пучок потоков через разные relay VK, трафик раскидывается по
+// ним по очереди. Поток может тихо умереть: VK закрыл allocation, сменилась
+// сеть, отвалился NAT. Раньше клиент этого не замечал и продолжал слать в
+// мёртвый поток его долю трафика — часть сайтов висела до переподключения.
+//
+// Сервер отвечает на каждый keepalive одним байтом 0xFF
+// (server/connections.go, answerKeepalive). Если ответ хоть раз пришёл,
+// сервер это умеет, и долгая тишина (ни данных, ни ответов) означает, что
+// поток мёртв: снимаем его и переподключаем, остальные работают дальше.
+// Со старым сервером ответов нет вовсе — проверка не включается.
+//
+// Экран выключен (приложение присылает SCREEN_OFF): keepalive реже, чтобы
+// радио спало, и порог смерти длиннее. Включение экрана и выход процесса из
+// заморозки (Doze, сон устройства) — сразу keepalive и короткое окно на
+// ответ: живой поток отвечает за доли секунды, мёртвый снимается быстро,
+// а время, пока процесс стоял, тишиной не считается.
+
+import (
+	"sync/atomic"
+	"time"
+)
+
+const (
+	livenessTick = time.Second
+
+	// Экран включён: keepalive раз в 5 с, смерть — 15 с тишины.
+	keepaliveInterval = 5 * time.Second
+	livenessTimeout   = 15 * time.Second
+
+	// Экран выключен: keepalive раз в 20 с, смерть — 60 с тишины. NAT
+	// операторов и TURN-разрешения (300 с) это переживают; сервер
+	// закрывает простаивающую Raw-сессию через 90 с — с запасом.
+	keepaliveIntervalSleep = 20 * time.Second
+	livenessTimeoutSleep   = 60 * time.Second
+
+	// livenessWakeWindow — сколько ждать ответа после пробуждения.
+	livenessWakeWindow = 5 * time.Second
+
+	// livenessFreezeGap — если между двумя тиками прошло больше, процесс
+	// был заморожен (сон телефона, Doze, заморозка фоновых приложений).
+	livenessFreezeGap = 5 * time.Second
+
+	// Карантин: живой поток отвечает на keepalive за доли секунды. Нет ответа
+	// 3 с (экран выключен — 6 с) — поток временно не получает трафик, пока не
+	// ответит. До признания мёртвым (15/60 с) он иначе съедал свою долю
+	// пакетов, и загрузка внутри туннеля замирала на секунды при живом пинге.
+	slowAfter      = 3 * time.Second
+	slowAfterSleep = 6 * time.Second
+	// slowProbeInterval — как часто проверять поток в карантине.
+	slowProbeInterval = time.Second
+	// slowExitPongs — сколько ответов подряд нужно, чтобы вернуть поток из
+	// карантина. Один поздний ответ на старый keepalive (застрявший в TCP)
+	// ещё не значит, что поток ожил: иначе он «мигал» — вернулся и через
+	// секунду снова в карантин.
+	slowExitPongs = 2
+)
+
+// lowPowerMode — экран выключен (команды SCREEN_OFF/SCREEN_ON из stdin).
+var lowPowerMode atomic.Bool
+
+// serverAnswersKeepalive — сервер хоть раз ответил на keepalive (любому
+// потоку). Признак общий на весь клиент: один процесс — один сервер. Если
+// держать его в каждом потоке отдельно, поток, переподключившийся прямо
+// перед падением сервера, не успевал получить первый ответ, проверка для
+// него не включалась, и мёртвые потоки висели как живые.
+var serverAnswersKeepalive atomic.Bool
+
+type sessionLiveness struct {
+	lastRx   atomic.Int64 // unix ms последнего пакета от сервера (данные или ответ)
+	pongSeen *atomic.Bool // сервер умеет отвечать на keepalive (общий признак)
+	kaSentAt atomic.Int64 // unix ns отправки последнего keepalive, 0 — ответ уже получен
+	// unansweredSince — unix ms самого раннего keepalive без ответа, 0 — все отвечены.
+	unansweredSince atomic.Int64
+	rttUs           atomic.Int64 // последний замер пинга этого потока, мкс
+	pongs           atomic.Int64 // сколько ответов на keepalive пришло всего
+	// txUnanswered — unix ms первого отправленного пакета, после которого от
+	// сервера ничего не пришло; 0 — ответ был. Только прямые потоки (2.2.9).
+	txUnanswered atomic.Int64
+}
+
+// noteTx — пакет ушёл серверу (прямой поток).
+func (l *sessionLiveness) noteTx(now time.Time) { l.txUnanswered.CompareAndSwap(0, now.UnixMilli()) }
+
+// noteKeepaliveSent — keepalive ушёл серверу; ответ на него даст замер пинга.
+func (l *sessionLiveness) noteKeepaliveSent(now time.Time) {
+	l.kaSentAt.Store(now.UnixNano())
+	l.unansweredSince.CompareAndSwap(0, now.UnixMilli())
+}
+
+// unanswered — сколько поток не отвечает на keepalive (0 — отвечает).
+func (l *sessionLiveness) unanswered(now time.Time) time.Duration {
+	since := l.unansweredSince.Load()
+	if since == 0 {
+		return 0
+	}
+	return now.Sub(time.UnixMilli(since))
+}
+
+func newSessionLiveness(now time.Time) *sessionLiveness {
+	return newSessionLivenessShared(now, &serverAnswersKeepalive)
+}
+
+// newSessionLivenessShared — с явным общим признаком (для тестов).
+func newSessionLivenessShared(now time.Time, pongSeen *atomic.Bool) *sessionLiveness {
+	l := &sessionLiveness{pongSeen: pongSeen}
+	l.lastRx.Store(now.UnixMilli())
+	return l
+}
+
+// noteRx — пришёл любой пакет от сервера.
+func (l *sessionLiveness) noteRx(now time.Time) {
+	l.lastRx.Store(now.UnixMilli())
+	l.txUnanswered.Store(0)
+}
+
+// notePong — пришёл ответ на keepalive.
+func (l *sessionLiveness) notePong(now time.Time) {
+	l.pongSeen.Store(true)
+	l.pongs.Add(1)
+	l.noteRx(now)
+	l.unansweredSince.Store(0)
+	if sent := l.kaSentAt.Swap(0); sent > 0 {
+		rtt := time.Duration(now.UnixNano() - sent)
+		l.rttUs.Store(rtt.Microseconds())
+		notePingSample(rtt)
+	}
+}
+
+// grace оставляет потоку ровно livenessWakeWindow на ответ при текущем
+// пороге timeout (если тишина и так короче — ничего не меняет).
+func (l *sessionLiveness) grace(now time.Time, timeout time.Duration) {
+	floor := now.Add(-(timeout - livenessWakeWindow)).UnixMilli()
+	// Пока процесс стоял, ответы прийти не могли — это не повод для карантина.
+	l.unansweredSince.Store(0)
+	for {
+		cur := l.lastRx.Load()
+		if cur >= floor || l.lastRx.CompareAndSwap(cur, floor) {
+			return
+		}
+	}
+}
+
+// silentFor — сколько поток молчит, и мёртв ли он при пороге timeout.
+func (l *sessionLiveness) silentFor(now time.Time, timeout time.Duration) (time.Duration, bool) {
+	silent := now.Sub(time.UnixMilli(l.lastRx.Load()))
+	return silent, l.pongSeen.Load() && silent > timeout
+}
+
+// livenessPlanner решает на каждом тике: слать ли keepalive и не умер ли
+// поток. Отдельно от сети, чтобы все переходы проверялись тестами.
+type livenessPlanner struct {
+	l             *sessionLiveness
+	lastTick      time.Time
+	nextKeepalive time.Time
+	wasSleeping   bool
+	slow          bool
+	// slowPongs — счётчик ответов (sessionLiveness.pongs) на момент входа в
+	// карантин или последней проверки без ответа.
+	slowPongs int64
+}
+
+func newLivenessPlanner(l *sessionLiveness, now time.Time) *livenessPlanner {
+	return &livenessPlanner{l: l, lastTick: now, nextKeepalive: now.Add(keepaliveInterval)}
+}
+
+type livenessStep struct {
+	sendKeepalive bool
+	dead          bool
+	silent        time.Duration
+	woke          bool // процесс вышел из заморозки или включился экран
+	// slow — поток не отвечает на keepalive дольше slowAfter: в карантин,
+	// пока не ответит (см. Dispatcher.SetSlow).
+	slow       bool
+	unanswered time.Duration
+}
+
+// step — один тик. Время берётся по настенным часам, как и lastRx: они
+// идут и во время сна устройства, поэтому провал виден и при заморозке
+// процесса, и при suspend.
+func (p *livenessPlanner) step(now time.Time, sleeping bool) livenessStep {
+	timeout, interval, slowLimit := livenessTimeout, keepaliveInterval, slowAfter
+	if sleeping {
+		timeout, interval, slowLimit = livenessTimeoutSleep, keepaliveIntervalSleep, slowAfterSleep
+	}
+
+	var st livenessStep
+	froze := now.Sub(p.lastTick) > livenessFreezeGap
+	screenOn := p.wasSleeping && !sleeping
+	p.lastTick = now
+	p.wasSleeping = sleeping
+
+	if froze || screenOn {
+		// Пока процесс стоял или радио спало, ответы прийти не могли —
+		// это не смерть потока. Проверяем сразу и коротко.
+		p.l.grace(now, timeout)
+		p.nextKeepalive = now
+		st.woke = true
+	}
+
+	st.silent, st.dead = p.l.silentFor(now, timeout)
+	if st.dead {
+		return st
+	}
+	st.unanswered = p.l.unanswered(now)
+	pongs := p.l.pongs.Load()
+	if p.slow {
+		// Из карантина — только по ответам сервера, а не потому, что порог
+		// вырос (экран выключили: 3 с → 6 с) или процесс проснулся.
+		if st.unanswered > 0 || froze {
+			p.slowPongs = pongs
+			st.slow = p.l.pongSeen.Load()
+		} else {
+			st.slow = pongs-p.slowPongs < slowExitPongs
+		}
+	} else {
+		st.slow = p.l.pongSeen.Load() && st.unanswered > slowLimit
+		if st.slow {
+			// Только что попал в карантин: проверять часто, чтобы вернуть сразу.
+			p.nextKeepalive = now
+			p.slowPongs = pongs
+		}
+	}
+	p.slow = st.slow
+	if st.slow {
+		interval = slowProbeInterval
+	}
+	if !now.Before(p.nextKeepalive) {
+		st.sendKeepalive = true
+		p.nextKeepalive = now.Add(interval)
+	}
+	return st
+}

@@ -1,0 +1,224 @@
+package com.wdtt.client
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.os.PowerManager
+import com.wdtt.client.lite.RawLog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Белые списки оператора: сеть «глушат», открыты только разрешённые сайты (VK,
+ * Яндекс…), остальной интернет недоступен. OBS в такой сети работает через VK,
+ * а пользователю показываем, что сейчас именно этот режим.
+ *
+ * Проверка идёт по реальной сети, мимо VPN (приложение исключено из VPN, запросы
+ * привязываются к физической сети): сайт из белого списка отвечает, а открытый
+ * интернет — нет. Пока туннель работает, раз в 2 минуты (с выключенным экраном —
+ * раз в 5) и сразу после смены сети: 5 коротких HTTPS-запросов, без фоновой
+ * работы, когда туннель выключен.
+ *
+ * На Wi‑Fi (2.1.9) смотрим и мобильную сеть: приложение на время берёт её у системы
+ * (requestNetwork), проверяет через неё и отпускает — так видно, включил ли оператор
+ * белые списки, пока телефон дома. Только при включённом экране и не чаще раза в
+ * 10 минут; без мобильных данных ничего не показываем. Результат — в [mobile],
+ * а [status] остаётся состоянием текущей сети (на нём решает автопереключение).
+ */
+object WhitelistProbe {
+
+    enum class Status { UNKNOWN, OPEN, WHITELIST }
+
+    private val _status = MutableStateFlow(Status.UNKNOWN)
+    val status: StateFlow<Status> = _status
+
+    /** Мобильная сеть, проверенная с Wi‑Fi; UNKNOWN — не на Wi‑Fi или не проверяли. */
+    private val _mobile = MutableStateFlow(Status.UNKNOWN)
+    val mobile: StateFlow<Status> = _mobile
+    @Volatile var onWifi = false
+        private set
+    private var mobileCheckedAtMs = 0L
+    private const val MOBILE_INTERVAL_MS = 10 * 60_000L
+
+    /** Что показать: на Wi‑Fi — мобильную сеть, если её проверили, иначе текущую. */
+    fun shown(): Status = if (onWifi) _mobile.value else _status.value
+
+    /** Подпись для заголовка уведомления и виджета; null — нечего сказать. */
+    fun shownLabel(): String? = when (shown()) {
+        Status.WHITELIST -> if (onWifi) "белые списки в моб. сети" else "белые списки"
+        Status.OPEN -> if (onWifi) "моб. сеть без белых списков" else "без белых списков"
+        Status.UNKNOWN -> null
+    }
+
+    private const val TIMEOUT_MS = 4000
+    private const val INTERVAL_MS = 120_000L
+    private const val INTERVAL_SCREEN_OFF_MS = 300_000L
+    /** Повторная проверка вскоре после первого подозрения: один сбой — ещё не белые списки. */
+    private const val CONFIRM_DELAY_MS = 20_000L
+
+    /** Сайты, которые остаются в белых списках операторов. */
+    private val ALLOWED = listOf("https://vk.com/", "https://ya.ru/")
+    /** Открытый интернет: хоть один должен отвечать в обычной сети. */
+    private val OPEN = listOf(
+        "https://www.gstatic.com/generate_204",
+        "https://cp.cloudflare.com/generate_204",
+        "https://www.apple.com/library/test/success.html",
+    )
+
+    private var job: Job? = null
+    private lateinit var appContext: Context
+    private val kicks = Channel<Unit>(Channel.CONFLATED)
+
+    fun start(context: Context, scope: CoroutineScope) {
+        if (job?.isActive == true) return
+        val app = context.applicationContext
+        appContext = app
+        job = scope.launch(Dispatchers.IO) {
+            var suspected = false
+            delay(5_000)
+            while (isActive) {
+                val raw = probe(app)
+                if (onWifi && isScreenOn(app) && System.currentTimeMillis() - mobileCheckedAtMs >= MOBILE_INTERVAL_MS) {
+                    mobileCheckedAtMs = System.currentTimeMillis()
+                    publishMobile(app, probeCellular(app))
+                } else if (!onWifi && _mobile.value != Status.UNKNOWN) {
+                    _mobile.value = Status.UNKNOWN
+                }
+                val next = when (raw) {
+                    Status.WHITELIST -> if (suspected) Status.WHITELIST else null
+                    else -> raw
+                }
+                suspected = raw == Status.WHITELIST && next == null
+                if (next != null) publish(app, next)
+                val wait = when {
+                    suspected -> CONFIRM_DELAY_MS
+                    isScreenOn(app) -> INTERVAL_MS
+                    else -> INTERVAL_SCREEN_OFF_MS
+                }
+                withTimeoutOrNull(wait) { kicks.receive() }
+            }
+        }
+    }
+
+    fun stop() {
+        job?.cancel()
+        job = null
+        kicks.tryReceive()
+        _status.value = Status.UNKNOWN
+        _mobile.value = Status.UNKNOWN
+        mobileCheckedAtMs = 0L
+        onWifi = false
+        if (::appContext.isInitialized) TunnelWidgetProvider.refresh(appContext)
+    }
+
+    /** Сеть сменилась: проверить заново, не дожидаясь интервала. */
+    fun kick() {
+        if (job?.isActive == true) kicks.trySend(Unit)
+    }
+
+    private fun publish(context: Context, next: Status) {
+        val prev = _status.value
+        if (prev == next) return
+        _status.value = next
+        // Виджет показывает оба состояния; уведомление обновится со следующей статистикой.
+        TunnelWidgetProvider.refresh(context)
+        when {
+            next == Status.WHITELIST ->
+                RawLog.add("[СЕТЬ] Оператор включил белые списки: открыт только VK и разрешённые сайты, OBS работает через VK")
+            prev == Status.WHITELIST ->
+                RawLog.add("[СЕТЬ] Белые списки сняты: интернет снова открыт")
+        }
+    }
+
+    private fun publishMobile(context: Context, next: Status) {
+        val prev = _mobile.value
+        if (prev == next) return
+        _mobile.value = next
+        TunnelWidgetProvider.refresh(context)
+        when (next) {
+            Status.WHITELIST -> RawLog.add("[СЕТЬ] Мобильная сеть (проверка с Wi‑Fi): у оператора белые списки")
+            Status.OPEN -> RawLog.add("[СЕТЬ] Мобильная сеть (проверка с Wi‑Fi): белых списков нет")
+            Status.UNKNOWN -> if (prev != Status.UNKNOWN) RawLog.add("[СЕТЬ] Мобильная сеть недоступна с Wi‑Fi (мобильные данные выключены?)")
+        }
+    }
+
+    private suspend fun probe(context: Context): Status = withContext(Dispatchers.IO) {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return@withContext Status.UNKNOWN
+        val network = NetworkDns.underlyingNetwork(cm) ?: return@withContext Status.UNKNOWN
+        val caps = cm.getNetworkCapabilities(network)
+        onWifi = caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
+        probeOn(network)
+    }
+
+    /** Мобильная сеть на время проверки: просим у системы, проверяем, отпускаем. */
+    private suspend fun probeCellular(context: Context): Status = withContext(Dispatchers.IO) {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return@withContext Status.UNKNOWN
+        val request = android.net.NetworkRequest.Builder()
+            .addTransportType(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)
+            .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        val got = kotlinx.coroutines.CompletableDeferred<android.net.Network?>()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) { got.complete(network) }
+            override fun onUnavailable() { got.complete(null) }
+        }
+        val asked = runCatching { cm.requestNetwork(request, callback, 10_000) }.isSuccess
+        if (!asked) return@withContext Status.UNKNOWN
+        try {
+            val network = withTimeoutOrNull(11_000) { got.await() } ?: return@withContext Status.UNKNOWN
+            probeOn(network)
+        } finally {
+            runCatching { cm.unregisterNetworkCallback(callback) }
+        }
+    }
+
+    private suspend fun probeOn(network: android.net.Network): Status = withContext(Dispatchers.IO) {
+        coroutineScope {
+            val allowed = ALLOWED.map { url -> async { reachable(network, url) } }
+            val open = OPEN.map { url -> async { reachable(network, url) } }
+            val openOk = open.awaitAll().any { it }
+            val allowedOk = allowed.awaitAll().any { it }
+            when {
+                openOk -> Status.OPEN
+                allowedOk -> Status.WHITELIST
+                // Не открывается ничего — сети просто нет, это не белые списки.
+                else -> Status.UNKNOWN
+            }
+        }
+    }
+
+    /** Любой HTTP-ответ — сайт доступен; таймаут или сброс — нет. */
+    private fun reachable(network: android.net.Network, url: String): Boolean {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (network.openConnection(URL(url)) as HttpURLConnection).apply {
+                connectTimeout = TIMEOUT_MS
+                readTimeout = TIMEOUT_MS
+                instanceFollowRedirects = false
+                useCaches = false
+                requestMethod = "GET"
+            }
+            conn.responseCode > 0
+        } catch (_: Exception) {
+            false
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun isScreenOn(context: Context): Boolean =
+        context.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+}

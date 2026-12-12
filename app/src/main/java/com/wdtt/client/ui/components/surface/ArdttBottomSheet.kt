@@ -1,0 +1,73 @@
+package com.wdtt.client.ui.components.surface
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.unit.Dp
+import com.wdtt.client.ui.theme.ArdttLayout
+import com.wdtt.client.ui.theme.ArdttShapes
+import com.wdtt.client.ui.theme.ArdttSpacing
+import com.wdtt.client.ui.theme.sheetContainerColor
+
+/**
+ * Scrollable modal sheet for content that is not a confirm/cancel dialog —
+ * use [ArdttDialog] for those. Shared so the corner radius, navigation-bar
+ * inset and trailing padding cannot drift between sheets.
+ *
+ * Children get no horizontal padding: rows that must reach the rim (dividers,
+ * device lists) opt out, the rest apply [ArdttSheetDefaults.HorizontalPadding].
+ * The sheet fill is opaque.
+ */
+object ArdttSheetDefaults {
+    val HorizontalPadding: Dp = ArdttLayout.SheetPadding
+    val ItemSpacing: Dp = ArdttSpacing.Large
+    val BottomPadding: Dp = ArdttSpacing.XXXLarge
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ArdttBottomSheet(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    scrollable: Boolean = true,
+    /** Caps the sheet at this share of the screen height; null — up to the full screen. */
+    maxHeightFraction: Float? = null,
+    verticalArrangement: Arrangement.Vertical =
+        Arrangement.spacedBy(ArdttSheetDefaults.ItemSpacing),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
+        shape = ArdttShapes.Sheet,
+        containerColor = sheetContainerColor(),
+    ) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .then(
+                    if (maxHeightFraction != null) {
+                        Modifier.heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * maxHeightFraction).dp)
+                    } else Modifier
+                )
+                .navigationBarsPadding()
+                .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(bottom = ArdttSheetDefaults.BottomPadding),
+            verticalArrangement = verticalArrangement,
+            content = content,
+        )
+    }
+}

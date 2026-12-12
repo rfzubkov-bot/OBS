@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_start_short">Подключить</string>
+    <string name="shortcut_start_long">Подключить OBS</string>
+    <string name="shortcut_stop_short">Отключить</string>
+    <string name="shortcut_stop_long">Отключить OBS</string>
+    <string name="widget_description">Подключение и состояние туннеля</string>
+    <string name="widget_small_description">Кнопка VPN: цвет показывает состояние</string>
+</resources>
