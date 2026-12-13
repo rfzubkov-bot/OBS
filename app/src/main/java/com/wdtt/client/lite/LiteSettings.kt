@@ -40,10 +40,10 @@ class LiteSettings(context: Context) {
         private val TRUSTED_WIFI = booleanPreferencesKey("trusted_wifi")
         private val TRUSTED_SSIDS = androidx.datastore.preferences.core.stringSetPreferencesKey("trusted_wifi_ssids")
         private val CONNECTION_NOTIFICATION = booleanPreferencesKey("connection_notification")
-        private val LIQUID_GLASS = booleanPreferencesKey("liquid_glass")
+        private val LIQUID_GLASS = booleanPreferencesKey("liquid_glass_v2")
         private val HAPTICS = booleanPreferencesKey("haptics")
-        private val MAGNET = booleanPreferencesKey("magnet")
-        private val GLASS_TRANSPARENCY = androidx.datastore.preferences.core.floatPreferencesKey("glass_transparency")
+        private val MAGNET = booleanPreferencesKey("magnet_v2")
+        private val GLASS_TRANSPARENCY = androidx.datastore.preferences.core.floatPreferencesKey("glass_transparency_v2")
         private val ADMIN_MODE = booleanPreferencesKey("admin_mode")
         private val OBS_RAW = booleanPreferencesKey("obs_raw")
         private val BATTERY_SAVER = booleanPreferencesKey("battery_saver")
@@ -139,16 +139,16 @@ class LiteSettings(context: Context) {
     suspend fun saveWarnDays(days: Int) = store.edit { it[WARN_DAYS] = days }
 
     /** Beta: liquid glass tab bar (Android 13+). */
-    // 2.2.3: настройки нет — стекло всегда (где поддерживается), прозрачность по умолчанию.
-    val liquidGlass: Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)
+    // 2.2.11: настройка вернулась (ключи *_v2: значения до 2.2.3 не подхватываются), по умолчанию вкл.
+    val liquidGlass: Flow<Boolean> = store.data.map { it[LIQUID_GLASS] ?: true }
     suspend fun saveLiquidGlass(enabled: Boolean) = store.edit { it[LIQUID_GLASS] = enabled }
     /** 0 — frosted, 1 — almost clear. */
-    val glassTransparency: Flow<Float> = kotlinx.coroutines.flow.flowOf(DEFAULT_GLASS_TRANSPARENCY)
+    val glassTransparency: Flow<Float> = store.data.map { it[GLASS_TRANSPARENCY] ?: DEFAULT_GLASS_TRANSPARENCY }
     suspend fun saveGlassTransparency(value: Float) = store.edit { it[GLASS_TRANSPARENCY] = value.coerceIn(0f, 1f) }
 
     /** Beta: magnet motion (accelerating pull to stops, snapping lists); on by default. */
-    // 2.2.3: настройки нет — магнит всегда включён.
-    val magnet: Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)
+    // 2.2.11: настройка вернулась, по умолчанию вкл.
+    val magnet: Flow<Boolean> = store.data.map { it[MAGNET] ?: true }
     suspend fun saveMagnet(enabled: Boolean) = store.edit { it[MAGNET] = enabled }
 
     /** Vibration on presses, switches and results; on by default. */

@@ -448,6 +448,24 @@ private fun StatusLine(state: TunnelUiState, level: PowerLevel, stage: com.wdtt.
         if (counter != null) {
             Text(counter, style = MaterialTheme.typography.bodySmall, color = scheme.outline)
         }
+        // 2.2.11: метка белых списков после статуса; по нажатию — карточка с подробностями.
+        val wl by com.wdtt.client.WhitelistProbe.details.collectAsStateWithLifecycle()
+        val whitelistMark = state != TunnelUiState.Off && stage == null &&
+            wl?.status == com.wdtt.client.WhitelistProbe.Status.WHITELIST
+        var showWl by remember { mutableStateOf(false) }
+        if (whitelistMark) {
+            Text(
+                "· белые списки",
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                color = WhitelistOrange,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { showWl = true }
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+        }
+        val shownDetails = wl
+        if (showWl && shownDetails != null) WhitelistsSheet(shownDetails) { showWl = false }
     }
 }
 

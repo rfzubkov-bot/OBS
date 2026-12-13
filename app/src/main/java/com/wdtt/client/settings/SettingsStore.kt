@@ -74,6 +74,8 @@ class SettingsStore(context: Context) {
         private val TURN_TCP_ENABLED = booleanPreferencesKey("turn_tcp_enabled")
         /** Транспорт до TURN-relay VK: udp / tcp. Заменяет TURN_TCP_ENABLED. */
         private val TURN_TRANSPORT = stringPreferencesKey("turn_transport")
+        /** 2.2.11: выбор вернулся с новым ключом — значения до 2.2.3 не подхватываются. */
+        private val TURN_TRANSPORT_V2 = stringPreferencesKey("turn_transport_v2")
         /** Свои TURN-адреса вместо адресов VK: IP или IP:порт через запятую. */
         private val TURN_HOSTS = stringPreferencesKey("turn_hosts")
         private val SNI = stringPreferencesKey("sni")
@@ -122,6 +124,7 @@ class SettingsStore(context: Context) {
         private val GO_DNS_CUSTOM = stringPreferencesKey("go_dns_custom")
         private val GO_DNS_DOH_CUSTOM = stringPreferencesKey("go_dns_doh_custom")
         private val OBFS_MODE = stringPreferencesKey("obfs_mode") // "audio" or "video"
+        private val OBFS_MODE_V2 = stringPreferencesKey("obfs_mode_v2")
         /** DNS inside the VPN: "server" (what the server gives) or a preset from [DNS_PRESETS]. */
         private val VPN_DNS = stringPreferencesKey("vpn_dns")
         private val VPN_DNS_CUSTOM = stringPreferencesKey("vpn_dns_custom")
@@ -432,7 +435,9 @@ class SettingsStore(context: Context) {
      */
     // 2.2.3: выбора транспорта в настройках нет — всегда TCP+UDP (половина потоков
     // так, половина так: если оператор душит один протокол, вторая половина живёт).
-    val turnTransport: Flow<String> = kotlinx.coroutines.flow.flowOf(TURN_TRANSPORT_MIXED)
+    val turnTransport: Flow<String> = dataStore.data.map { prefs ->
+        prefs[TURN_TRANSPORT_V2]?.let { normalizeTurnTransport(it) } ?: TURN_TRANSPORT_MIXED
+    }
     val turnHosts: Flow<String> = dataStore.data.map { it[TURN_HOSTS] ?: "" }
     val sni: Flow<String> = dataStore.data.map { it[SNI] ?: "" }
 
@@ -508,7 +513,7 @@ class SettingsStore(context: Context) {
     val goDnsCustom: Flow<String> = dataStore.data.map { it[GO_DNS_CUSTOM] ?: "" }
     val goDnsDohCustom: Flow<String> = dataStore.data.map { it[GO_DNS_DOH_CUSTOM] ?: "" }
     // 2.2.3: выбора маскировки нет — всегда «Голос+видео» (со старым сервером клиент сам перейдёт на аудио).
-    val obfsMode: Flow<String> = kotlinx.coroutines.flow.flowOf("unified")
+    val obfsMode: Flow<String> = dataStore.data.map { prefs -> prefs[OBFS_MODE_V2]?.let { normalizeObfsMode(it) } ?: "unified" }
     val vpnDns: Flow<String> = dataStore.data.map { it[VPN_DNS] ?: "server" }
     val vpnDnsCustom: Flow<String> = dataStore.data.map { it[VPN_DNS_CUSTOM] ?: "" }
 
@@ -764,6 +769,7 @@ class SettingsStore(context: Context) {
         val normalized = normalizeTurnTransport(transport)
         dataStore.edit { prefs ->
             prefs[TURN_TRANSPORT] = normalized
+            prefs[TURN_TRANSPORT_V2] = normalized
             prefs[TURN_TCP_ENABLED] = normalized != TURN_TRANSPORT_UDP
         }
     }
@@ -903,6 +909,7 @@ class SettingsStore(context: Context) {
     suspend fun saveObfsMode(mode: String) {
         dataStore.edit { prefs ->
             prefs[OBFS_MODE] = normalizeObfsMode(mode)
+            prefs[OBFS_MODE_V2] = normalizeObfsMode(mode)
         }
     }
 

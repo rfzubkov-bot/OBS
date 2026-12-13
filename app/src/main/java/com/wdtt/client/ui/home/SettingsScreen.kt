@@ -120,6 +120,59 @@ fun SettingsScreen() {
                         selected = theme,
                         onSelect = { scope.launch { settings.saveThemeMode(it) } },
                     )
+                    val glass by lite.liquidGlass.collectAsStateWithLifecycle(true)
+                    val glassSupported = com.wdtt.client.ui.components.surface.LiquidGlass.supported
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Жидкое стекло", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+                        com.wdtt.client.ui.components.control.LiteSwitch(
+                            checked = glass && glassSupported,
+                            enabled = glassSupported,
+                            onCheckedChange = { haptics.toggle(it); scope.launch { lite.saveLiquidGlass(it) } },
+                        )
+                    }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = glass && glassSupported,
+                        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
+                        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
+                    ) {
+                        val saved by lite.glassTransparency.collectAsStateWithLifecycle(LiteSettings.DEFAULT_GLASS_TRANSPARENCY)
+                        var value by remember { mutableStateOf<Float?>(null) }
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Прозрачность", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                Text(
+                                    "${((value ?: saved) * 100).roundToInt()}%",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            // Applies live while dragging: the tab bar below changes at once.
+                            androidx.compose.material3.Slider(
+                                value = value ?: saved,
+                                onValueChange = { v -> value = v; scope.launch { lite.saveGlassTransparency(v) } },
+                                onValueChangeFinished = { value = null },
+                            )
+                        }
+                    }
+                    Hint(
+                        when {
+                            !glassSupported -> "Эффект доступен на Android 13 и новее."
+                            glass -> "Панель навигации отображается в виде стекла."
+                            else -> "Панель навигации отображается в стандартном виде."
+                        }
+                    )
+                    val magnet by lite.magnet.collectAsStateWithLifecycle(true)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Магнит", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+                        com.wdtt.client.ui.components.control.LiteSwitch(
+                            checked = magnet,
+                            onCheckedChange = { haptics.toggle(it); scope.launch { lite.saveMagnet(it) } },
+                        )
+                    }
+                    Hint(
+                        if (magnet) "Ползунки, вкладки и списки притягиваются к ближайшему положению."
+                        else "Ползунки, вкладки и списки останавливаются без притягивания."
+                    )
                     if (com.wdtt.client.ui.winter.Winter.inSeason()) {
                         val winter by com.wdtt.client.ui.winter.Winter.enabledState
                         androidx.compose.runtime.LaunchedEffect(Unit) { com.wdtt.client.ui.winter.Winter.load(context) }
@@ -488,10 +541,28 @@ internal fun Hint(text: String) {
 @Composable
 private fun ConnectionSection(settings: SettingsStore) {
     val scope = rememberCoroutineScope()
+    val transport by settings.turnTransport.collectAsStateWithLifecycle(SettingsStore.TURN_TRANSPORT_MIXED)
+    val obfs by settings.obfsMode.collectAsStateWithLifecycle("unified")
     val dns by settings.vpnDns.collectAsStateWithLifecycle("server")
     val dnsCustom by settings.vpnDnsCustom.collectAsStateWithLifecycle("")
     val running by com.wdtt.client.TunnelManager.running.collectAsStateWithLifecycle()
     Section("Соединение") {
+        Text("Транспорт", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+        ArdttChoiceChipRow(
+            choices = listOf(
+                ArdttChoice(SettingsStore.TURN_TRANSPORT_TCP, "TCP"),
+                ArdttChoice(SettingsStore.TURN_TRANSPORT_UDP, "UDP"),
+                ArdttChoice(SettingsStore.TURN_TRANSPORT_MIXED, "TCP+UDP"),
+            ),
+            selected = SettingsStore.normalizeTurnTransport(transport),
+            onSelect = { scope.launch { settings.saveTurnTransport(it) } },
+        )
+        Hint(
+            "TCP — мобильный интернет, публичный Wi-Fi и сети, где режут UDP. Подключается почти везде, стабильнее.\n" +
+                "UDP — домашний Wi-Fi и хорошая мобильная сеть: игры, звонки, видео. Ниже задержка и выше скорость, но в некоторых сетях не подключится.\n" +
+                "TCP+UDP — половина потоков через TCP, половина через UDP. Если оператор душит один из протоколов, вторая половина продолжает работать без переключения. Стоит по умолчанию."
+        )
+
         Text("Способ подключения", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
         val authMode by settings.vkAuthMode.collectAsStateWithLifecycle(SettingsStore.VK_AUTH_TEAMS)
         val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -582,6 +653,24 @@ private fun ConnectionSection(settings: SettingsStore) {
                 backupNote ?: "Если основной аккаунт VK заморозят или его сессия слетит, OBS сам перейдёт на резервный (не чаще раза в час)."
             )
         }
+
+        Text("Маскировка", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+        ArdttChoiceChipRow(
+            choices = listOf(
+                ArdttChoice("unified", "Голос+видео"),
+                ArdttChoice("audio", "Аудиозвонок"),
+                ArdttChoice("video", "Видеозвонок"),
+            ),
+            selected = SettingsStore.normalizeObfsMode(obfs),
+            onSelect = { scope.launch { settings.saveObfsMode(it) } },
+        )
+        Hint(
+            when (SettingsStore.normalizeObfsMode(obfs)) {
+                "video" -> "Трафик выглядит как видеозвонок (H.264): пакеты крупнее, большой поток трафика выглядит естественно."
+                "audio" -> "Трафик выглядит как аудиозвонок (OPUS): подходит для переписки и сайтов, меньше лишних байт."
+                else -> "Как настоящий звонок с камерой: мелкие пакеты идут голосом (OPUS), крупные — отдельным видеопотоком (H.264), с заголовками и часами WebRTC. Нужен сервер 2.1.9 и новее, со старым сервером — аудиозвонок."
+            }
+        )
 
         Text("DNS", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
         val presets = SettingsStore.DNS_PRESETS

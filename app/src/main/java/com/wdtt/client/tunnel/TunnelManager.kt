@@ -87,6 +87,9 @@ object TunnelManager {
     private val maxRestartBackoffSec = 30
 
     private var activeProfileId = ""
+    /** Имя профиля текущего подключения — для заголовка уведомления. */
+    @Volatile var activeProfileName = ""
+        private set
     private var lastSavedTrafficMb = 0.0
     private var lastSessionTrafficMb = 0.0
 
@@ -453,6 +456,9 @@ object TunnelManager {
                     } catch (_: Exception) {
                         activeProfileId = ""
                     }
+                    activeProfileName = runCatching {
+                        com.wdtt.client.ProfilesStore(appContext).profiles.first().firstOrNull { it.id == activeProfileId }?.name
+                    }.getOrNull().orEmpty()
                 }
                 // vless:// vmess:// trojan:// ss:// key: Xray in the Go client, no VK call.
                 // Bridge VLESS↔WDTT: the key goes through the WDTT profile prepared as usual.

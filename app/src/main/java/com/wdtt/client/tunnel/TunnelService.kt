@@ -1268,10 +1268,43 @@ class TunnelService : Service() {
     // Статус белых списков — в заголовке рядом с «OBS» (2.1.8), а не в тексте.
     private fun buildTunnelNotificationText(): String = buildTunnelStatsText()
 
+    /** Белые списки в текущей сети (на Wi‑Fi — в мобильной, если её проверили). */
+    private fun whitelistShown(): Boolean = WhitelistProbe.shown() == WhitelistProbe.Status.WHITELIST
+
     private fun notificationTitle(winter: Boolean): String {
         val base = if (winter) "OBS ❄" else "OBS"
-        if (!TunnelManager.running.value) return base
-        return WhitelistProbe.shownLabel()?.let { "$base · $it" } ?: base
+        return NotificationFace.title(base, TunnelManager.activeProfileName, whitelistShown())
+    }
+
+    private fun stateIcon(state: NotificationFace.State): Int = when (state) {
+        NotificationFace.State.CONNECTED -> R.drawable.ic_stat_connected
+        NotificationFace.State.CONNECTING -> R.drawable.ic_stat_connecting
+        NotificationFace.State.RESTORING -> R.drawable.ic_stat_restoring
+        NotificationFace.State.WAITING -> R.drawable.ic_stat_waiting
+        NotificationFace.State.PAUSED -> R.drawable.ic_stat_paused
+    }
+
+    @Volatile private var promotedLogged = false
+
+    /** Android 16: «живое» уведомление вверху экрана, если система разрешает. */
+    private fun requestPromoted(builder: NotificationCompat.Builder) {
+        if (Build.VERSION.SDK_INT < 36) return
+        // Notification.EXTRA_REQUEST_PROMOTED_ONGOING (API 36); compileSdk ниже — ключ строкой.
+        builder.extras.putBoolean("android.requestPromotedOngoing", true)
+        if (!promotedLogged) {
+            promotedLogged = true
+            val nm = getSystemService(android.app.NotificationManager::class.java)
+            val can = runCatching {
+                nm.javaClass.getMethod("canPostPromotedNotifications").invoke(nm) as Boolean
+            }.getOrNull()
+            com.wdtt.client.lite.RawLog.add(
+                when (can) {
+                    true -> "[УВЕДОМЛЕНИЕ] Android 16: живое уведомление разрешено"
+                    false -> "[УВЕДОМЛЕНИЕ] Android 16: живое уведомление выключено в настройках системы"
+                    null -> "[УВЕДОМЛЕНИЕ] Android 16: не удалось узнать, разрешено ли живое уведомление"
+                }
+            )
+        }
     }
 
     private fun buildTunnelStatsText(): String {
@@ -1329,10 +1362,25 @@ class TunnelService : Service() {
         )
 
         val winter = com.wdtt.client.ui.winter.Winter.active(this)
+        val state = NotificationFace.state(text, TunnelManager.isConnecting.value && !TunnelManager.running.value)
+        val title = notificationTitle(winter)
+        val since = TunnelManager.connectedSinceMs.value
+        // Экран блокировки: только состояние, без цифр и имени профиля.
+        val public = NotificationCompat.Builder(this, TUNNEL_NOTIFICATION_CHANNEL_ID)
+            .setSmallIcon(stateIcon(state))
+            .setContentTitle("OBS")
+            .setContentText(NotificationFace.stateWords(state))
+            .build()
         return NotificationCompat.Builder(this, TUNNEL_NOTIFICATION_CHANNEL_ID)
-            .setContentTitle(notificationTitle(winter))
-            .setContentText(text)
-            .setSmallIcon(R.drawable.ic_stat_connected)
+            .setContentTitle(title)
+            .setContentText(NotificationFace.body(state, text))
+            .setSmallIcon(stateIcon(state))
+            .setPublicVersion(public)
+            .apply {
+                if (whitelistShown()) setColor(NotificationFace.WHITELIST_COLOR)
+                if (state == NotificationFace.State.CONNECTING || state == NotificationFace.State.RESTORING) setProgress(0, 0, true)
+                requestPromoted(this)
+            }
             .apply { if (winter) setLargeIcon(com.wdtt.client.ui.winter.Winter.notificationPicture()) }
             .setOngoing(true)
             .setLocalOnly(true)
@@ -1345,9 +1393,10 @@ class TunnelService : Service() {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setOnlyAlertOnce(true)
             .setSilent(true)
-            .setShowWhen(true)
-            .setUsesChronometer(false)
-            .setWhen(System.currentTimeMillis())
+            // Подключено: время сессии считает сама система (без лишних обновлений).
+            .setShowWhen(state == NotificationFace.State.CONNECTED && since > 0)
+            .setUsesChronometer(state == NotificationFace.State.CONNECTED && since > 0)
+            .setWhen(if (since > 0) since else System.currentTimeMillis())
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
     }
@@ -1360,12 +1409,21 @@ class TunnelService : Service() {
         }
     }
 
+    private var lastPostedTitle: String? = null
+    private var lastPostedState: NotificationFace.State? = null
+    private var lastPostedAtMs = 0L
+
     private fun updateNotification(text: String) {
         // Ключ с заголовком: смена белых списков меняет только заголовок.
-        val key = "$notificationOn|${WhitelistProbe.shownLabel()}|$text"
-        if (lastNotificationText == key) return
-        lastNotificationText = key
+        val title = "$notificationOn|${notificationTitle(com.wdtt.client.ui.winter.Winter.active(this))}"
+        val state = NotificationFace.state(text, TunnelManager.isConnecting.value && !TunnelManager.running.value)
+        val now = android.os.SystemClock.elapsedRealtime()
         lastShownText = text
+        if (!NotificationFace.shouldPost(lastPostedTitle, lastNotificationText, lastPostedState, lastPostedAtMs, title, text, state, now)) return
+        lastPostedTitle = title
+        lastPostedState = state
+        lastPostedAtMs = now
+        lastNotificationText = text
         val notification = createNotification(text)
         // Обновляем через startForeground — так надёжнее на Android 13+ и китайских прошивках.
         startPersistentForeground(notification)

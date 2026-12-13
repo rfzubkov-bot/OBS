@@ -83,3 +83,9 @@ cp app/build/outputs/apk/release/app-arm64-v8a-release.apk /c/Users/User/Downloa
 - Сессия потока: `go_client/session.go` (`RunSession`, `openTURNRelay`; при `tp.Direct` TURN не используется).
 - Сервер: `server/raw.go` (`pickDownlinkConn`, `freshestTwo`, `downlinkUsable`), `server/warp_health.go`.
 - Белые списки: `WhitelistProbe` (приложение) — только журнал, AutoSwitch и энергостатистика; маршрут не меняет.
+
+## 8. После 2.2.10 (12.12, конец чата)
+
+- **Публикация на GitHub:** remote `origin` = https://github.com/rfzubkov-bot/OBS.git, старый — `old`. Ветка `public` — один коммит без истории (код 2.2.10, адреса серверов в тестах заменены на примерные, секретов нет). Отправляет пользователь сам: `git push -u origin public:main`. Агент не пушит. Рабочая ветка `obs-vkteams-206` остаётся локальной (в истории есть старые адреса серверов — её не публиковать).
+- **Telegram-бот выдачи ключей** уже есть на сервере (`server/database_bot.go`: `/new`, `/list`, `/diag`; ссылка `qwdtt://config?…` из `server/bot_links.go`). Включается флагами `-admin <ID> -bot-token-file /etc/wdtt/bot.token`. Установщик из приложения (`SshDeployer.kt:175`) передаёт пустой токен — бот выключен, ручная настройка стирается при обновлении сервера. Добавить поля «Токен бота»/«Telegram ID» в установку — пользователь сказал «пока не надо».
+- Документ для друга: `docs/OBS-фишки.md`.

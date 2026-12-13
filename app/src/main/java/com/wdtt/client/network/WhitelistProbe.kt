@@ -65,9 +65,36 @@ object WhitelistProbe {
 
     private const val TIMEOUT_MS = 4000
     private const val INTERVAL_MS = 120_000L
+    /** Мобильная сеть при включённом экране (2.2.11, как в qWDTT 1.4.3): раз в минуту. */
+    private const val INTERVAL_CELL_SCREEN_ON_MS = 60_000L
     private const val INTERVAL_SCREEN_OFF_MS = 300_000L
     /** Повторная проверка вскоре после первого подозрения: один сбой — ещё не белые списки. */
-    private const val CONFIRM_DELAY_MS = 20_000L
+    private const val CONFIRM_DELAY_MS = 5_000L
+    /** Во время телефонного звонка проверка ждёт его конца, заглядывая раз в столько. */
+    private const val CALL_POLL_MS = 5_000L
+
+    /**
+     * Телефонный звонок останавливает мобильные данные, а ближайший сервис из белого
+     * списка при этом иногда ещё отвечает — со стороны это неотличимо от белых списков.
+     * Поэтому во время звонка (и пока система держит данные приостановленными) не проверяем.
+     */
+    internal fun callBlocksProbe(audioMode: Int, dataSuspended: Boolean): Boolean =
+        dataSuspended || audioMode == android.media.AudioManager.MODE_IN_CALL ||
+            audioMode == android.media.AudioManager.MODE_RINGTONE ||
+            audioMode == android.media.AudioManager.MODE_CALL_SCREENING
+
+    private fun inCall(context: Context): Boolean {
+        val mode = runCatching { context.getSystemService(android.media.AudioManager::class.java)?.mode }.getOrNull()
+            ?: android.media.AudioManager.MODE_NORMAL
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val suspended = runCatching {
+            val net = cm?.let { NetworkDns.underlyingNetwork(it) }
+            val caps = net?.let { cm.getNetworkCapabilities(it) }
+            caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) &&
+                !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)
+        }.getOrDefault(false)
+        return callBlocksProbe(mode, suspended)
+    }
 
     /** Сайты, которые остаются в белых списках операторов. */
     private val ALLOWED = listOf("https://vk.com/", "https://ya.ru/")
@@ -77,6 +104,48 @@ object WhitelistProbe {
         "https://cp.cloudflare.com/generate_204",
         "https://www.apple.com/library/test/success.html",
     )
+
+    /** Подробности последней проверки — для карточки «Белые списки» на главном экране. */
+    data class Details(
+        val status: Status,
+        /** «мобильная», «Wi‑Fi» или «мобильная (проверена с Wi‑Fi)». */
+        val network: String,
+        val operator: String,
+        val available: List<String>,
+        val unavailable: List<String>,
+        val checkedAtMs: Long,
+    )
+
+    private val _details = MutableStateFlow<Details?>(null)
+    val details: StateFlow<Details?> = _details
+
+    /** Сервис для людей по адресу проверки. */
+    internal fun serviceName(url: String): String = when {
+        "vk.com" in url -> "VK"
+        "ya.ru" in url -> "Яндекс"
+        "gstatic.com" in url -> "Google"
+        "cloudflare.com" in url -> "Cloudflare"
+        "apple.com" in url -> "Apple"
+        else -> url.removePrefix("https://").substringBefore('/')
+    }
+
+    @Volatile private var lastHits: Map<String, Boolean> = emptyMap()
+
+    private fun operatorName(context: Context): String = runCatching {
+        context.getSystemService(android.telephony.TelephonyManager::class.java)?.networkOperatorName
+    }.getOrNull().orEmpty().trim()
+
+    private fun recordDetails(context: Context, status: Status, network: String, hits: Map<String, Boolean> = lastHits) {
+        if (status == Status.UNKNOWN) return
+        _details.value = Details(
+            status = status,
+            network = network,
+            operator = operatorName(context),
+            available = hits.filterValues { it }.keys.map(::serviceName).distinct(),
+            unavailable = hits.filterValues { !it }.keys.map(::serviceName).distinct(),
+            checkedAtMs = System.currentTimeMillis(),
+        )
+    }
 
     private var job: Job? = null
     private lateinit var appContext: Context
@@ -88,12 +157,25 @@ object WhitelistProbe {
         appContext = app
         job = scope.launch(Dispatchers.IO) {
             var suspected = false
+            var callLogged = false
             delay(5_000)
             while (isActive) {
+                if (inCall(app)) {
+                    if (!callLogged) RawLog.add("[СЕТЬ] Идёт звонок — проверка белых списков ждёт его конца")
+                    callLogged = true
+                    delay(CALL_POLL_MS)
+                    continue
+                }
+                callLogged = false
                 val raw = probe(app)
+                val rawHits = lastHits
+                // Звонок начался посреди проверки — её ответ не в счёт, спросим после звонка.
+                if (raw == Status.WHITELIST && inCall(app)) continue
                 if (onWifi && isScreenOn(app) && System.currentTimeMillis() - mobileCheckedAtMs >= MOBILE_INTERVAL_MS) {
                     mobileCheckedAtMs = System.currentTimeMillis()
-                    publishMobile(app, probeCellular(app))
+                    val cell = probeCellular(app)
+                    publishMobile(app, cell)
+                    recordDetails(app, cell, "мобильная (проверена с Wi‑Fi)")
                 } else if (!onWifi && _mobile.value != Status.UNKNOWN) {
                     _mobile.value = Status.UNKNOWN
                 }
@@ -103,8 +185,11 @@ object WhitelistProbe {
                 }
                 suspected = raw == Status.WHITELIST && next == null
                 if (next != null) publish(app, next)
+                if (next != null && !onWifi) recordDetails(app, next, "мобильная", rawHits)
+                else if (next != null && _mobile.value == Status.UNKNOWN) recordDetails(app, next, "Wi‑Fi", rawHits)
                 val wait = when {
                     suspected -> CONFIRM_DELAY_MS
+                    isScreenOn(app) && !onWifi -> INTERVAL_CELL_SCREEN_ON_MS
                     isScreenOn(app) -> INTERVAL_MS
                     else -> INTERVAL_SCREEN_OFF_MS
                 }
@@ -119,6 +204,7 @@ object WhitelistProbe {
         kicks.tryReceive()
         _status.value = Status.UNKNOWN
         _mobile.value = Status.UNKNOWN
+        _details.value = null
         mobileCheckedAtMs = 0L
         onWifi = false
         if (::appContext.isInitialized) TunnelWidgetProvider.refresh(appContext)
@@ -189,8 +275,11 @@ object WhitelistProbe {
         coroutineScope {
             val allowed = ALLOWED.map { url -> async { reachable(network, url) } }
             val open = OPEN.map { url -> async { reachable(network, url) } }
-            val openOk = open.awaitAll().any { it }
-            val allowedOk = allowed.awaitAll().any { it }
+            val openRes = open.awaitAll()
+            val allowedRes = allowed.awaitAll()
+            lastHits = (ALLOWED.zip(allowedRes) + OPEN.zip(openRes)).toMap()
+            val openOk = openRes.any { it }
+            val allowedOk = allowedRes.any { it }
             when {
                 openOk -> Status.OPEN
                 allowedOk -> Status.WHITELIST

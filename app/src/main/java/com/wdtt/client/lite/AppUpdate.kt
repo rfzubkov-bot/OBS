@@ -27,7 +27,7 @@ import java.security.MessageDigest
  * Android itself refuses an APK signed with another key, so only our builds install.
  */
 object AppUpdate {
-    const val REPO = "2kristalls36-hue/qWDTT-Client"
+    const val REPO = "rfzubkov-bot/OBS"
     private const val LATEST_URL = "https://api.github.com/repos/$REPO/releases/latest"
     const val RELEASES_PAGE = "https://github.com/$REPO/releases"
 
@@ -78,8 +78,13 @@ object AppUpdate {
     fun installedVersion(context: Context): String =
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
 
+    /** The latest GitHub release of [REPO]; null if GitHub did not answer or has no APK for this device. */
+    private fun checkGitHub(): Release? = runCatching { parse(JSONObject(get(LATEST_URL))) }
+        .onFailure { RawLog.add("[UPDATE] GitHub: ${it.javaClass.simpleName}: ${it.message}") }
+        .getOrNull()
+
     /**
-     * OBS updates come from the user's own servers: every server the app manages and
+     * OBS updates come from GitHub releases (2.2.11) and, as a fallback, from the user's own servers: every server the app manages and
      * the servers of its profiles. The owner places the APK there with «Обновить сервер».
      */
     private suspend fun obsServerHosts(context: Context): List<String> {
@@ -109,9 +114,13 @@ object AppUpdate {
     suspend fun check(context: Context): Check = withContext(Dispatchers.IO) {
         try {
             val installed = installedVersion(context)
-            val found = obsServerHosts(context).mapNotNull { host ->
+            val github = checkGitHub()?.also { RawLog.add("[UPDATE] GitHub offers ${it.version}") }
+            val servers = obsServerHosts(context).mapNotNull { host ->
                 checkServer(host)?.also { RawLog.add("[UPDATE] $host offers ${it.version}") }
             }
+            // GitHub first: on equal versions its release (notes, page) wins.
+            val found = listOfNotNull(github) + servers
+            if (found.isEmpty() && github == null) return@withContext Check.Failed
             val release = found.filter { isNewer(installed, it.version) }.maxWithOrNull { a, b ->
                 if (isNewer(a.version, b.version)) 1 else if (isNewer(b.version, a.version)) -1 else 0
             } ?: found.firstOrNull() ?: return@withContext Check.UpToDate.also { available.value = null }
@@ -281,7 +290,7 @@ object AppUpdate {
             readTimeout = 20_000
             instanceFollowRedirects = true
             setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "qWDTT-Client")
+            setRequestProperty("User-Agent", "OBS-Client")
         }
 
     private fun get(url: String): String {
