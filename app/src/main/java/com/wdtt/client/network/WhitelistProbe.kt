@@ -68,6 +68,13 @@ object WhitelistProbe {
     /** Мобильная сеть при включённом экране (2.2.11, как в qWDTT 1.4.3): раз в минуту. */
     private const val INTERVAL_CELL_SCREEN_ON_MS = 60_000L
     private const val INTERVAL_SCREEN_OFF_MS = 300_000L
+    /**
+     * Режим «только заблокированное» (2.2.12): обычные сайты идут мимо туннеля и при
+     * появлении белых списков перестают открываться, а VPN их не видит. Поэтому
+     * проверяем чаще — переход на «всё через туннель» за ~30–40 с.
+     */
+    private const val INTERVAL_BLOCKED_ONLY_MS = 30_000L
+    private const val INTERVAL_BLOCKED_ONLY_SCREEN_OFF_MS = 90_000L
     /** Повторная проверка вскоре после первого подозрения: один сбой — ещё не белые списки. */
     private const val CONFIRM_DELAY_MS = 5_000L
     /** Во время телефонного звонка проверка ждёт его конца, заглядывая раз в столько. */
@@ -189,6 +196,8 @@ object WhitelistProbe {
                 else if (next != null && _mobile.value == Status.UNKNOWN) recordDetails(app, next, "Wi‑Fi", rawHits)
                 val wait = when {
                     suspected -> CONFIRM_DELAY_MS
+                    BlockedOnly.applied && isScreenOn(app) -> INTERVAL_BLOCKED_ONLY_MS
+                    BlockedOnly.applied -> INTERVAL_BLOCKED_ONLY_SCREEN_OFF_MS
                     isScreenOn(app) && !onWifi -> INTERVAL_CELL_SCREEN_ON_MS
                     isScreenOn(app) -> INTERVAL_MS
                     else -> INTERVAL_SCREEN_OFF_MS
@@ -226,6 +235,10 @@ object WhitelistProbe {
                 RawLog.add("[СЕТЬ] Оператор включил белые списки: открыт только VK и разрешённые сайты, OBS работает через VK")
             prev == Status.WHITELIST ->
                 RawLog.add("[СЕТЬ] Белые списки сняты: интернет снова открыт")
+        }
+        // «Только заблокированное»: при белых списках — всё через туннель, без них — снова только заблокированное.
+        if (next == Status.WHITELIST || prev == Status.WHITELIST) {
+            runCatching { BlockedOnly.onWhitelistChanged(context) }
         }
     }
 

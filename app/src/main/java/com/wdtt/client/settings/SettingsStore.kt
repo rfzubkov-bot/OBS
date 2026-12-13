@@ -162,6 +162,7 @@ class SettingsStore(context: Context) {
         /** Автоперерезолв доменов обхода и reload WG при смене IP. */
         private val BYPASS_AUTO_REFRESH = booleanPreferencesKey("bypass_auto_refresh")
         private val RU_DIRECT = booleanPreferencesKey("ru_direct")
+        private val BLOCKED_ONLY = booleanPreferencesKey("blocked_only")
         private val BLOCK_QUIC = booleanPreferencesKey("block_quic")
         private val DIRECT_ROUTE = booleanPreferencesKey("direct_route")
         private val CONNECTION_PIPELINE_ENABLED = booleanPreferencesKey("connection_pipeline_enabled")
@@ -575,6 +576,13 @@ class SettingsStore(context: Context) {
 
     suspend fun saveRuDirect(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[RU_DIRECT] = enabled }
+    }
+
+    /** 2.2.12: через туннель только заблокированное (BlockedOnly); по умолчанию выключено. */
+    val blockedOnly: Flow<Boolean> = dataStore.data.map { it[BLOCKED_ONLY] ?: false }
+
+    suspend fun saveBlockedOnly(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[BLOCKED_ONLY] = enabled }
     }
 
     /** 2.2.7: в rawtun QUIC (UDP 443) отклоняется, приложения идут по TCP через разрыв TCP на сервере. По умолчанию включено. */

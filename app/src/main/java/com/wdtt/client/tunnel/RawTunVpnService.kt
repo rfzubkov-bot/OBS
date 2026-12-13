@@ -125,7 +125,7 @@ class RawTunVpnService : VpnService() {
         }
 
         applyAppFilters(builder)
-        applyBypassRoutes(builder, includeBuiltIn)
+        applyBypassRoutes(builder, includeBuiltIn, dnsServers)
         return builder
     }
 
@@ -141,7 +141,7 @@ class RawTunVpnService : VpnService() {
      * маршрутов уже установленного интерфейса. Если список меняют при
      * активном Raw-туннеле, применится только при следующем подключении.
      */
-    private fun applyBypassRoutes(builder: Builder, includeBuiltIn: Boolean) {
+    private fun applyBypassRoutes(builder: Builder, includeBuiltIn: Boolean, dnsServers: List<String>) {
         builtInApplied = false
         if (FORCE_FULL_TUNNEL) {
             diag("FORCE_FULL_TUNNEL: игнорирую bypass routes — 0.0.0.0/0")
@@ -155,15 +155,20 @@ class RawTunVpnService : VpnService() {
         val raw = runBlocking(Dispatchers.IO) { store.bypassRoutes.first() }
         diag("Bypass routes raw setting: ${if (raw.isBlank()) "(empty)" else raw}")
         val ruDirect = includeBuiltIn && runBlocking(Dispatchers.IO) { store.ruDirect.first() }
-        if (raw.isBlank() && !ruDirect) {
+        val blockedOnly = includeBuiltIn && BlockedOnly.wantedNow(applicationContext)
+        if (raw.isBlank() && !ruDirect && !blockedOnly) {
+            BlockedOnly.applied = false
             runCatching {
                 builder.addRoute("0.0.0.0", 0)
                 diag("Builder.addRoute(0.0.0.0/0) OK (no bypass configured)")
             }.onFailure { diag("Builder.addRoute(0.0.0.0/0) FAILED: ${it}", isError = true) }
             return
         }
-        val result = BypassRoutes.buildAllowedIps(raw, applicationContext, includeBuiltIn)
-        builtInApplied = ruDirect && result.excludeCount > 0
+        val result = BypassRoutes.buildAllowedIps(raw, applicationContext, includeBuiltIn, dnsServers)
+        builtInApplied = (ruDirect || BlockedOnly.applied) && result.excludeCount > 0
+        if (BlockedOnly.applied) {
+            TunnelManager.addNetworkLog("[МАРШРУТ] Только заблокированное: ${result.excludeCount} сетей через туннель, остальное напрямую")
+        }
         diag("BypassRoutes.buildAllowedIps: excludeCount=${result.excludeCount} truncated=${result.truncated} unresolved=${result.unresolved}")
         if (result.unresolved.isNotEmpty()) {
             Log.w(TAG, "Bypass unresolved: ${result.unresolved.joinToString()}")

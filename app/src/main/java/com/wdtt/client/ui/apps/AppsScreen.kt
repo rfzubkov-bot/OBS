@@ -267,6 +267,24 @@ fun AppsScreen(settingsStore: SettingsStore) {
                         )
                     }
                 }
+                item(key = "blocked-only") {
+                    val blockedOnly by settingsStore.blockedOnly.collectAsStateWithLifecycle(false)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        ArdttSwitchRow(
+                            title = "Через туннель только заблокированное",
+                            checked = blockedOnly,
+                            onCheckedChange = { on -> scope.launch { settingsStore.saveBlockedOnly(on) } },
+                        )
+                        Text(
+                            "Instagram, YouTube, X, Discord и другие заблокированные сервисы идут через туннель, " +
+                                "остальные сайты — напрямую, на полной скорости. При белых списках OBS сам пускает " +
+                                "через туннель всё, а когда их снимут — снова только заблокированное. " +
+                                "Действует со следующего подключения.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 item(key = "direct-route") {
                     val directRoute by settingsStore.directRoute.collectAsStateWithLifecycle(true)
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

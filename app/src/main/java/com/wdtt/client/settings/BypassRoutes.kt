@@ -173,9 +173,25 @@ object BypassRoutes {
         autoRefreshJob = null
     }
 
-    fun buildAllowedIps(rawRules: String, context: Context, includeBuiltIn: Boolean = true): BuildResult {
-        val rules = limitRules(parseRules(rawRules))
+    fun buildAllowedIps(
+        rawRules: String,
+        context: Context,
+        includeBuiltIn: Boolean = true,
+        dnsIps: List<String> = emptyList(),
+    ): BuildResult {
         val app = context.applicationContext
+        // 2.2.12: «только заблокированное» — свой набор маршрутов вместо «всё минус исключения».
+        // includeBuiltIn = false — запасной путь, когда телефон не принял столько маршрутов.
+        val blockedOnly = includeBuiltIn && runCatching { BlockedOnly.wantedNow(app) }.getOrDefault(false)
+        BlockedOnly.applied = blockedOnly
+        if (blockedOnly) {
+            val blocked = runCatching { BlockedOnly.cidrs(app) }.getOrDefault(emptyList())
+            if (blocked.isNotEmpty()) {
+                return BuildResult(BlockedOnly.allowedIps(blocked, dnsIps), blocked.size, emptyList(), false)
+            }
+            BlockedOnly.applied = false
+        }
+        val rules = limitRules(parseRules(rawRules))
         val builtIn = if (!includeBuiltIn) emptyList() else runCatching { RuDirect.cidrs(app) }.getOrElse {
             Log.w(TAG, "built-in RU list failed: ${it.message}")
             emptyList()
