@@ -18,11 +18,19 @@ class NotificationFaceTest {
         assertEquals(State.CONNECTED, NotificationFace.state("↓ 1.2 МБ ↑ 300 КБ · 80 мс", connecting = false))
     }
 
-    @Test fun titleShowsWhitelistsOrShortProfile() {
-        assertEquals("OBS · Белые списки", NotificationFace.title("OBS", "Нидерланды", whitelist = true))
-        assertEquals("OBS · Нидерланды", NotificationFace.title("OBS", "Нидерланды", whitelist = false))
-        assertEquals("OBS · Очень длинно…", NotificationFace.title("OBS", "Очень длинное имя сервера", whitelist = false))
-        assertEquals("OBS", NotificationFace.title("OBS", "", whitelist = false))
+    @Test fun titleAlwaysShowsProfileWhitelistGoesToSubText() {
+        assertEquals("OBS · Нидерланды", NotificationFace.title("OBS", "Нидерланды"))
+        assertEquals("OBS · Очень длинное имя се…", NotificationFace.title("OBS", "Очень длинное имя сервера"))
+        assertEquals("OBS", NotificationFace.title("OBS", ""))
+        assertEquals("Белые списки", NotificationFace.subText(whitelist = true))
+        assertEquals(null, NotificationFace.subText(whitelist = false))
+    }
+
+    @Test fun nextProfileCycles() {
+        assertEquals("b", NotificationFace.nextProfile(listOf("a", "b", "c"), "a"))
+        assertEquals("a", NotificationFace.nextProfile(listOf("a", "b", "c"), "c"))
+        assertEquals("a", NotificationFace.nextProfile(listOf("a", "b"), "unknown"))
+        assertEquals(null, NotificationFace.nextProfile(listOf("a"), "a"))
     }
 
     @Test fun statsThrottledButStateAndTitleImmediate() {

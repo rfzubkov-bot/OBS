@@ -89,6 +89,8 @@ object TunnelManager {
     private var activeProfileId = ""
     /** Имя профиля текущего подключения — для заголовка уведомления. */
     @Volatile var activeProfileName = ""
+    /** Сколько профилей: кнопка «Сменить профиль» в уведомлении — от двух. */
+    @Volatile var profileCount = 0
         private set
     private var lastSavedTrafficMb = 0.0
     private var lastSessionTrafficMb = 0.0
@@ -456,9 +458,9 @@ object TunnelManager {
                     } catch (_: Exception) {
                         activeProfileId = ""
                     }
-                    activeProfileName = runCatching {
-                        com.wdtt.client.ProfilesStore(appContext).profiles.first().firstOrNull { it.id == activeProfileId }?.name
-                    }.getOrNull().orEmpty()
+                    val allProfiles = runCatching { com.wdtt.client.ProfilesStore(appContext).profiles.first() }.getOrDefault(emptyList())
+                    profileCount = allProfiles.size
+                    activeProfileName = allProfiles.firstOrNull { it.id == activeProfileId }?.name.orEmpty()
                 }
                 // vless:// vmess:// trojan:// ss:// key: Xray in the Go client, no VK call.
                 // Bridge VLESS↔WDTT: the key goes through the WDTT profile prepared as usual.
@@ -478,7 +480,13 @@ object TunnelManager {
 
                 // В режиме VK Teams звонок не нужен: без хеша подставляем плейсхолдер
                 // (движок создаёт свой звонок, хеш лишь различает группы потоков).
-                val hashList = if (parsedHashes.isEmpty() && teamsMode) listOf("vkteams") else parsedHashes
+                val maxMode = params.vkAuthMode.equals(SettingsStore.VK_AUTH_MAX, ignoreCase = true)
+                val hashList = when {
+                    // MAX: звонок создаётся в группе MAX, хеши VK не нужны (2.2.13).
+                    maxMode -> listOf(com.wdtt.client.max.PersonalMax.TURN_KEY)
+                    parsedHashes.isEmpty() && teamsMode -> listOf("vkteams")
+                    else -> parsedHashes
+                }
 
                 if (hashList.isEmpty()) {
                     updateLog("hash_error", "Ошибка: Хеш не указан", 99, true)
@@ -505,7 +513,7 @@ object TunnelManager {
                 // Только вход через аккаунт VK ограничен TURN-квотой звонка (4 relay) и
                 // требует входа в аккаунт. VK Teams, как и анонимный режим, создаёт свой
                 // звонок на группу потоков — потоки считаются группами.
-                val accountMode = params.vkAuthMode.equals(SettingsStore.VK_AUTH_ACCOUNT, ignoreCase = true)
+                val accountMode = params.vkAuthMode.equals(SettingsStore.VK_AUTH_ACCOUNT, ignoreCase = true) || maxMode
                 val maxWorkers = when {
                     accountMode -> SettingsStore.VK_ACCOUNT_MAX_WORKERS
                     // VK Teams создаёт свой звонок на каждые 2 группы потоков
@@ -556,7 +564,7 @@ object TunnelManager {
                 cmd.add("-captcha-mode")
                 cmd.add(params.captchaMode)
 
-                val authModeArg = SettingsStore.normalizeVkAuthMode(params.vkAuthMode)
+                val authModeArg = SettingsStore.goVkAuthArg(params.vkAuthMode)
                 cmd.add("-vk-auth")
                 cmd.add(authModeArg)
 
@@ -755,7 +763,27 @@ object TunnelManager {
                 // Только вход через аккаунт VK добывает TURN-креды через WebView заранее.
                 // VK Teams получает креды внутри движка (гость Teams создаёт звонок сам),
                 // поэтому вход в аккаунт и -vk-creds-file ему не нужны.
-                if (params.vkAuthMode.equals(SettingsStore.VK_AUTH_ACCOUNT, ignoreCase = true)) {
+                if (maxMode) {
+                    try {
+                        stats.value = "MAX: вход в звонок…"
+                        updateLog("max_auth_start", "[MAX] Получаю TURN звонков MAX…", 5, false)
+                        setConnectionPipelineCurrent(ConnectionStep.VK)
+                        val creds = com.wdtt.client.max.PersonalMax(appContext).credentials()
+                        val credsFile = VkAuthWebViewManager.writeCredsFile(appContext, mapOf(com.wdtt.client.max.PersonalMax.TURN_KEY to creds))
+                        cmd.add("-vk-creds-file")
+                        cmd.add(credsFile.absolutePath)
+                        stats.value = "Запуск туннеля…"
+                        updateLog("max_auth_ok", "[MAX] TURN MAX получен", 5, false)
+                        advanceConnectionPipeline(ConnectionStep.VK, ConnectionStep.WRAP)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        val msg = e.message ?: e::class.java.simpleName
+                        updateLog("max_auth_fail", "[MAX] Не удалось получить TURN MAX: $msg", 99, true)
+                        abortStart(isSwitching, "MAX: $msg")
+                        return@launch
+                    }
+                } else if (params.vkAuthMode.equals(SettingsStore.VK_AUTH_ACCOUNT, ignoreCase = true)) {
                     try {
                         stats.value = "VK: вход в звонок…"
                         updateLog("vk_auth_start", "[VK Auth] Вход в звонок…", 5, false)
@@ -821,6 +849,8 @@ object TunnelManager {
                 process = pb.start()
                 processStartedAtMs = System.currentTimeMillis()
                 if (!screenOn && com.wdtt.client.lite.SleepMode.lowPowerKeepalive(sleepMode)) writeGoCommand("SCREEN_OFF")
+                // Белые списки уже известны: прямой путь до сервера не пробовать (2.2.13).
+                if (com.wdtt.client.WhitelistProbe.status.value == com.wdtt.client.WhitelistProbe.Status.WHITELIST) writeGoCommand("WHITELIST_ON")
                 wrapAuthTimeoutCount = 0
                 lastActiveAtMs = 0L
                 lastStatsReceivedAtMs = System.currentTimeMillis()
@@ -984,6 +1014,10 @@ object TunnelManager {
                     }
                     if (line.contains("[TURN] Квота relay исчерпана") || line.contains("Allocation Quota")) {
                         lastQuotaErrorAtMs = System.currentTimeMillis()
+                    }
+                    // Прямой путь до сервера пропал — частый первый признак белых списков: проверить сразу (2.2.13).
+                    if (line.contains("[МАРШРУТ] Через VK") && line.contains("не отвечает")) {
+                        com.wdtt.client.WhitelistProbe.suspect("прямой путь до сервера перестал отвечать")
                     }
                     if (line.contains("[UPDATE] Проверка обновлений через туннель")) {
                         com.wdtt.client.lite.AppUpdate.tunnelReady = true
@@ -2161,6 +2195,7 @@ object TunnelManager {
         }
         saveRemainingTraffic()
         com.wdtt.client.lite.SessionSummary.end(lastStopReason)
+        lastContext?.get()?.let { ctx -> runCatching { com.wdtt.client.lite.FailureReport.onStopped(ctx, lastStopReason) } }
         lastStopReason = null
         idleParked = false
         startJob?.cancel()
@@ -2488,6 +2523,9 @@ object TunnelManager {
     /** Сеть меняется: Go откладывает новые креды после массового обрыва (перезапуск может их отменить). */
     fun noteNetworkChanging() { writeGoCommand("NET_CHANGE") }
 
+    /** Белые списки включили/сняли: Go выключает/включает прямой путь до сервера. */
+    fun noteWhitelist(on: Boolean) { writeGoCommand(if (on) "WHITELIST_ON" else "WHITELIST_OFF") }
+
     private fun writeGoCommand(command: String): Boolean {
         val proc = process
         if (proc == null || !proc.isAlive) return false
@@ -2623,16 +2661,28 @@ object TunnelManager {
             writeTurnCredsError()
             return
         }
+        if (hash == com.wdtt.client.max.PersonalMax.TURN_KEY) {
+            updateLog("max_auth_refresh", "[MAX] Обновление TURN MAX…", 5, false)
+            runCatching { com.wdtt.client.max.PersonalMax(ctx.applicationContext).credentials() }
+                .onSuccess { writeTurnCreds(hash, it); updateLog("max_auth_refresh_ok", "[MAX] TURN MAX обновлён", 5, false) }
+                .onFailure { writeTurnCredsError(); updateLog("max_auth_refresh_fail", "[MAX] Ошибка: ${it.message}", 99, true) }
+            return
+        }
         updateLog("vk_auth_refresh", "[VK Auth] Обновление TURN для ${hash.take(8)}…", 5, false)
         try {
             val result = VkAuthWebViewManager.authenticate(ctx, hash)
             val creds = result.getOrElse {
                 writeTurnCredsError()
+                val lostSession = !withContext(Dispatchers.Main) { com.wdtt.client.vkauth.VkSession.hasSessionCookie() }
+                if (lostSession || com.wdtt.client.vkauth.VkAccounts.looksLikeAccountProblem(it.message)) {
+                    com.wdtt.client.vkauth.VkAccountHealth.broken(it.message ?: "нет сессии VK")
+                }
                 if (switchToBackupVkAccount(ctx.applicationContext, it.message)) return
                 updateLog("vk_auth_refresh_fail", "[VK Auth] Ошибка: ${it.message}", 99, true)
                 return
             }
             writeTurnCreds(hash, creds)
+            com.wdtt.client.vkauth.VkAccountHealth.ok()
             updateLog("vk_auth_refresh_ok", "[VK Auth] TURN обновлены", 5, false)
         } catch (e: Exception) {
             writeTurnCredsError()

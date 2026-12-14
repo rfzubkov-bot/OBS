@@ -63,6 +63,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen() {
     var logsOpen by remember { mutableStateOf(false) }
+    var sitesOpen by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
@@ -201,6 +202,43 @@ fun SettingsScreen() {
                     Section("Аккаунт VK") {
                         com.wdtt.client.ui.profiles.VkProfileCard(vkSignedIn)
                         Hint(if (vkSignedIn) com.wdtt.client.ui.profiles.VkAccountText.SIGNED_IN else com.wdtt.client.ui.profiles.VkAccountText.SIGNED_OUT)
+                        // Жив ли вход (2.2.13): слетел — видно сразу, вход заново одной кнопкой.
+                        if (vkSignedIn) {
+                            val health by com.wdtt.client.vkauth.VkAccountHealth.health.collectAsStateWithLifecycle()
+                            LaunchedEffect(Unit) { com.wdtt.client.vkauth.VkAccountHealth.check() }
+                            val broken = health.state == com.wdtt.client.vkauth.VkAccountHealth.State.BROKEN
+                            Text(
+                                when (health.state) {
+                                    com.wdtt.client.vkauth.VkAccountHealth.State.OK ->
+                                        "Вход действует · проверено " + whitelistAgo(health.checkedAtMs, System.currentTimeMillis())
+                                    com.wdtt.client.vkauth.VkAccountHealth.State.BROKEN -> "Вход слетел: " + health.note.ifBlank { "VK не пускает" }
+                                    com.wdtt.client.vkauth.VkAccountHealth.State.UNKNOWN -> health.note.ifBlank { "Проверяю вход…" }
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (broken) WhitelistOrange else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (broken) {
+                                ArdttButton(
+                                    text = "Войти заново",
+                                    variant = ArdttButtonVariant.Primary,
+                                    busy = vkBusy,
+                                    enabled = !vkBusy,
+                                    onClick = {
+                                        scope.launch {
+                                            vkBusy = true
+                                            com.wdtt.client.vkauth.VkSession.clear()
+                                            com.wdtt.client.vkauth.VkProfiles.clear(context)
+                                            val activity = context as? android.app.Activity
+                                            com.wdtt.client.vkauth.VkLoginActivity.login(activity ?: context)
+                                            vkSignedIn = com.wdtt.client.vkauth.VkSession.hasSessionCookie()
+                                            if (vkSignedIn) com.wdtt.client.vkauth.VkAccountHealth.check()
+                                            vkBusy = false
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
                         vkNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         ArdttButton(
                             text = if (vkSignedIn) com.wdtt.client.ui.profiles.VkAccountText.SIGN_OUT else com.wdtt.client.ui.profiles.VkAccountText.SIGN_IN,
@@ -371,9 +409,20 @@ fun SettingsScreen() {
                 )
                 }
             }
+            item {
+                Box(Modifier.padding(horizontal = 16.dp)) {
+                ArdttButton(
+                    text = "Проверка сайтов",
+                    variant = ArdttButtonVariant.Tonal,
+                    onClick = { sitesOpen = true },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                }
+            }
         }
     }
     if (logsOpen) LogsSheet(onDismiss = { logsOpen = false })
+    if (sitesOpen) SiteCheckSheet(onDismiss = { sitesOpen = false })
 }
 
 /** Version, check for a newer GitHub release, download with progress, install. */
@@ -389,16 +438,16 @@ private fun UpdateSection(admin: Boolean = false) {
     var error by remember { mutableStateOf<String?>(null) }
     var needsPermission by remember { mutableStateOf(false) }
 
-    fun runCheck() {
+    fun runCheck(force: Boolean) {
         if (checking) return
         checking = true
         error = null
         scope.launch {
-            check = AppUpdate.check(context)
+            check = AppUpdate.check(context, if (force) "кнопка" else "настройки", force)
             checking = false
         }
     }
-    LaunchedEffect(Unit) { runCheck() }
+    LaunchedEffect(Unit) { runCheck(force = false) }
 
     // Coming back from the permission screen: continue only if it was granted.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -490,7 +539,7 @@ private fun UpdateSection(admin: Boolean = false) {
                 variant = ArdttButtonVariant.Outlined,
                 busy = checking,
                 enabled = !checking,
-                onClick = { runCheck() },
+                onClick = { runCheck(force = true) },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -568,15 +617,49 @@ private fun ConnectionSection(settings: SettingsStore) {
         val ctx = androidx.compose.ui.platform.LocalContext.current
         var vkSignedIn by remember { mutableStateOf(com.wdtt.client.vkauth.VkSession.hasSessionCookie()) }
         val teamsMode = authMode.equals(SettingsStore.VK_AUTH_TEAMS, true)
+        val maxMode = authMode.equals(SettingsStore.VK_AUTH_MAX, true)
         ArdttChoiceChipRow(
             choices = listOf(
                 ArdttChoice(SettingsStore.VK_AUTH_TEAMS, "VK Teams"),
                 ArdttChoice(SettingsStore.VK_AUTH_ACCOUNT, "Аккаунт VK"),
+                ArdttChoice(SettingsStore.VK_AUTH_MAX, "MAX"),
             ),
-            selected = if (teamsMode) SettingsStore.VK_AUTH_TEAMS else SettingsStore.VK_AUTH_ACCOUNT,
+            selected = when {
+                teamsMode -> SettingsStore.VK_AUTH_TEAMS
+                maxMode -> SettingsStore.VK_AUTH_MAX
+                else -> SettingsStore.VK_AUTH_ACCOUNT
+            },
             onSelect = { scope.launch { settings.saveVkAuthMode(it) } },
         )
-        if (!vkSignedIn) {
+        if (maxMode) {
+            // 2.2.13: звонки MAX по аккаунту MAX — запасной путь, если VK закроет звонки.
+            val personalMax = remember { com.wdtt.client.max.PersonalMax(ctx) }
+            var maxBound by remember { mutableStateOf(personalMax.bound()) }
+            var maxBusy by remember { mutableStateOf(false) }
+            var maxNote by remember { mutableStateOf<String?>(null) }
+            com.wdtt.client.ui.components.control.ArdttButton(
+                text = if (maxBound) "Отвязать MAX" else "Войти в MAX",
+                variant = if (maxBound) com.wdtt.client.ui.components.control.ArdttButtonVariant.Outlined
+                    else com.wdtt.client.ui.components.control.ArdttButtonVariant.Primary,
+                busy = maxBusy,
+                enabled = !maxBusy,
+                onClick = {
+                    if (maxBound) {
+                        personalMax.unbind(); maxBound = false; maxNote = null
+                        return@ArdttButton
+                    }
+                    scope.launch {
+                        maxBusy = true
+                        val r = com.wdtt.client.max.MaxLoginActivity.login((ctx as? android.app.Activity) ?: ctx)
+                        maxBound = personalMax.bound()
+                        maxNote = if (r.isSuccess && maxBound) "MAX привязан. Подключайтесь." else (r.exceptionOrNull()?.message ?: "Вход в MAX не завершён")
+                        maxBusy = false
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            maxNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        } else if (!vkSignedIn) {
             com.wdtt.client.ui.components.control.ArdttButton(
                 text = "Войти в VK",
                 variant = com.wdtt.client.ui.components.control.ArdttButtonVariant.Outlined,
@@ -591,6 +674,7 @@ private fun ConnectionSection(settings: SettingsStore) {
         }
         Hint(
             when {
+                maxMode -> "Звонки MAX по вашему аккаунту MAX: войдите на web.max.ru и откройте групповой чат — в нём OBS создаёт звонок. Нужен на случай, если VK закроет звонки. Данные входа хранятся зашифрованными только на телефоне."
                 teamsMode && vkSignedIn -> "Подключение через VK Teams без аккаунта VK и ссылок на звонок. Если VK Teams недоступен, OBS перейдёт на ваш аккаунт VK."
                 teamsMode -> "Подключение через VK Teams без аккаунта VK и ссылок на звонок. Вход в аккаунт VK нужен только как запасной путь, если VK Teams будет недоступен."
                 vkSignedIn -> "Телефон входит в звонок от вашего аккаунта VK."

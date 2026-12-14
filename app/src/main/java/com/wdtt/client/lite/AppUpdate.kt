@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.io.File
 import kotlinx.coroutines.flow.first
@@ -72,8 +73,25 @@ object AppUpdate {
         val now = System.currentTimeMillis()
         if (now - lastAutoCheckMs < 6 * 3600_000L) return
         lastAutoCheckMs = now
-        check(context)
+        check(context, "запуск")
     }
+
+    /**
+     * 2.2.12 sometimes ran hundreds of overlapping checks for minutes (phones heated up, GitHub answered 403):
+     * now one check runs at a time, callers that come while it runs get its result, and a result is reused
+     * for [CHECK_REUSE_MS] unless the user presses «Проверить».
+     */
+    internal const val CHECK_REUSE_MS = 10 * 60_000L
+    private const val CHECK_TIMEOUT_MS = 90_000L
+    private val checkLock = kotlinx.coroutines.sync.Mutex()
+    @Volatile private var lastCheck: Check? = null
+    @Volatile private var lastCheckMs = 0L
+
+    internal fun reusable(lastMs: Long, nowMs: Long, force: Boolean): Boolean =
+        !force && lastMs > 0 && nowMs - lastMs in 0 until CHECK_REUSE_MS
+
+    private fun recent(force: Boolean): Check? =
+        lastCheck?.takeIf { reusable(lastCheckMs, System.currentTimeMillis(), force) }
 
     fun installedVersion(context: Context): String =
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
@@ -111,7 +129,24 @@ object AppUpdate {
         }
     }.getOrNull()
 
-    suspend fun check(context: Context): Check = withContext(Dispatchers.IO) {
+    suspend fun check(context: Context, source: String = "приложение", force: Boolean = false): Check {
+        recent(force)?.let { return it }
+        val startedWaiting = System.currentTimeMillis()
+        return checkLock.withLock {
+            // Someone else finished a check while this caller waited for the lock: use it.
+            lastCheck?.takeIf { lastCheckMs >= startedWaiting }?.let { return@withLock it }
+            recent(force)?.let { return@withLock it }
+            RawLog.add("[UPDATE] проверка обновлений: $source")
+            val result = kotlinx.coroutines.withTimeoutOrNull(CHECK_TIMEOUT_MS) { checkNow(context) } ?: Check.Failed.also {
+                RawLog.add("[UPDATE] проверка не уложилась в ${CHECK_TIMEOUT_MS / 1000} с")
+            }
+            lastCheck = result
+            lastCheckMs = System.currentTimeMillis()
+            result
+        }
+    }
+
+    private suspend fun checkNow(context: Context): Check = withContext(Dispatchers.IO) {
         try {
             val installed = installedVersion(context)
             val github = checkGitHub()?.also { RawLog.add("[UPDATE] GitHub offers ${it.version}") }

@@ -128,8 +128,8 @@ object RawTunEngine {
             activeIp = ""
             activeDnsCsv = ""
             activeMtu = 0
-            RawTunVpnService.instance?.closeTun()
-            diag("RAW TUN закрыт перед переподключением")
+            // Старый TUN не закрываем: establish() поднимет новый и только потом закроет старый (2.2.13).
+            diag("RAW TUN оставлен до нового интерфейса (переподключение без обрыва)")
         }
     }
 

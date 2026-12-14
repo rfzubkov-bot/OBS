@@ -42,7 +42,7 @@ object TunnelActions {
             runCatching { kotlinx.coroutines.withTimeoutOrNull(6000) { refreshSubscription(context, carrier.id) } }
             prepareSettings(context, carrier.id)
             // VK Teams создаёт свой звонок в движке — хеш/ссылка не нужны.
-            val carrierTeamsMode = settings.vkAuthMode.first().equals(SettingsStore.VK_AUTH_TEAMS, ignoreCase = true)
+            val carrierTeamsMode = SettingsStore.needsNoCallLink(settings.vkAuthMode.first())
             if (!carrierTeamsMode && settings.vkHashes.first().isBlank()) {
                 if (!createCallLink(context, carrier.id).isSuccess) {
                     settings.saveCurrentProfile(profile.id, profile.name)
@@ -68,7 +68,7 @@ object TunnelActions {
         prepareSettings(context, profileId)
         // Режим VK Teams создаёт свой звонок в движке — хеш/ссылка не нужны. В других
         // режимах без хеша туннель молча встаёт; при входе в аккаунт VK ссылка создаётся.
-        val teamsMode = settings.vkAuthMode.first().equals(SettingsStore.VK_AUTH_TEAMS, ignoreCase = true)
+        val teamsMode = SettingsStore.needsNoCallLink(settings.vkAuthMode.first())
         if (!teamsMode && settings.vkHashes.first().isBlank()) {
             if (!createCallLink(context, profileId).isSuccess) return Problem.NoCallLink
             prepareSettings(context, profileId)

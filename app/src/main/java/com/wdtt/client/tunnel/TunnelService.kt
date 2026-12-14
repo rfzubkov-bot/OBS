@@ -213,9 +213,25 @@ class TunnelService : Service() {
                 logged = intent.getBooleanExtra(TunnelControl.EXTRA_STOP_LOGGED, false),
             )
             "SWITCH_MODE" -> switchMode(intent.getStringExtra("connection_mode"))
+            ACTION_NEXT_PROFILE -> switchToNextProfile()
             TunnelWatchdog.ACTION -> onWatchdog()
         }
         return START_STICKY
+    }
+
+    /** Кнопка «Сменить профиль» в уведомлении: следующий профиль по кругу и переподключение. */
+    private fun switchToNextProfile() {
+        val appContext = applicationContext
+        TunnelManager.scope.launch {
+            val store = SettingsStore(appContext)
+            val profiles = runCatching { ProfilesStore(appContext).profiles.first() }.getOrDefault(emptyList())
+            val current = store.currentProfileId.first()
+            val nextId = NotificationFace.nextProfile(profiles.map { it.id }, current) ?: return@launch
+            val next = profiles.first { it.id == nextId }
+            store.saveCurrentProfile(next.id, next.name)
+            com.wdtt.client.lite.RawLog.add("[КЛИЕНТ] Профиль сменён из уведомления: ${next.name}")
+            launch(Dispatchers.Main) { TunnelControl.restart(appContext) }
+        }
     }
 
     private fun restoreTunnel() {
@@ -1273,7 +1289,7 @@ class TunnelService : Service() {
 
     private fun notificationTitle(winter: Boolean): String {
         val base = if (winter) "OBS ❄" else "OBS"
-        return NotificationFace.title(base, TunnelManager.activeProfileName, whitelistShown())
+        return NotificationFace.title(base, TunnelManager.activeProfileName)
     }
 
     private fun stateIcon(state: NotificationFace.State): Int = when (state) {
@@ -1377,7 +1393,16 @@ class TunnelService : Service() {
             .setSmallIcon(stateIcon(state))
             .setPublicVersion(public)
             .apply {
+                NotificationFace.subText(whitelistShown())?.let { setSubText(it) }
                 if (whitelistShown()) setColor(NotificationFace.WHITELIST_COLOR)
+                // Сменить профиль, не открывая приложение (2.2.13, как в RawlineMobile).
+                if (actionName == "STOP" && TunnelManager.profileCount >= 2 && state != NotificationFace.State.CONNECTING) {
+                    addAction(R.drawable.ic_stat_restoring, "Сменить профиль", PendingIntent.getService(
+                        this@TunnelService, 3,
+                        Intent(this@TunnelService, TunnelService::class.java).apply { action = ACTION_NEXT_PROFILE },
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                    ))
+                }
                 if (state == NotificationFace.State.CONNECTING || state == NotificationFace.State.RESTORING) setProgress(0, 0, true)
                 requestPromoted(this)
             }
@@ -1415,7 +1440,7 @@ class TunnelService : Service() {
 
     private fun updateNotification(text: String) {
         // Ключ с заголовком: смена белых списков меняет только заголовок.
-        val title = "$notificationOn|${notificationTitle(com.wdtt.client.ui.winter.Winter.active(this))}"
+        val title = "$notificationOn|${notificationTitle(com.wdtt.client.ui.winter.Winter.active(this))}|${whitelistShown()}|${TunnelManager.profileCount}"
         val state = NotificationFace.state(text, TunnelManager.isConnecting.value && !TunnelManager.running.value)
         val now = android.os.SystemClock.elapsedRealtime()
         lastShownText = text
@@ -1450,6 +1475,7 @@ class TunnelService : Service() {
     companion object {
         /** Prepares the active profile inside the service, then starts the tunnel. */
         const val ACTION_PREPARE_AND_START = "PREPARE_AND_START"
+        const val ACTION_NEXT_PROFILE = "NEXT_PROFILE"
         /** Сколько ждать возврата сети, прежде чем ставить VPN на паузу. */
         const val NO_NETWORK_PAUSE_MS = 20_000L
         /** Сколько ждать, пока Android подтвердит вернувшуюся сеть (2.2.8). */

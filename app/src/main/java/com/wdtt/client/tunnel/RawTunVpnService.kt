@@ -64,22 +64,33 @@ class RawTunVpnService : VpnService() {
         }
         diag("VpnService.prepare() OK — permission already granted")
 
-        closeTun()
+        // 2.2.13 (как в RawlineMobile): старый интерфейс держим, пока не поднят новый — Android
+        // заменяет VPN без обрыва, приложения не видят пропажу сети и трафик не уходит мимо туннеля.
+        val previous = tunFd
+        tunFd = null
         val pfd = try {
             diag("Calling Builder.establish()...")
             newBuilder(ip, dnsCsv, mtu, includeBuiltIn = true).establish()
         } catch (e: Exception) {
             diag("Builder.establish() THREW: ${e.javaClass.simpleName}: ${e.message}", isError = true)
             // Too many routes for this phone: again without the built-in Russian list.
-            if (!builtInApplied) throw e
+            if (!builtInApplied) {
+                runCatching { previous?.close() }
+                throw e
+            }
             TunnelManager.addNetworkLog("[ОБХОД] Телефон не принял столько маршрутов — список российских сервисов на этом устройстве не применён")
             newBuilder(ip, dnsCsv, mtu, includeBuiltIn = false).establish()
         }
         if (pfd == null) {
             diag("Builder.establish() returned NULL — Android denied/failed VPN interface creation", isError = true)
+            runCatching { previous?.close() }
             error("android: VpnService.Builder.establish() failed")
         }
         tunFd = pfd
+        if (previous != null) {
+            runCatching { previous.close() }
+            TunnelManager.addNetworkLog("[RAW] Новый VPN-интерфейс поднят до закрытия старого — переподключение без обрыва")
+        }
         diag("Raw TUN established OK: fd=${pfd.fd} ip=$ip mtu=$mtu")
         Log.i(TAG, "Raw TUN established fd=${pfd.fd} ip=$ip mtu=$mtu")
         return pfd

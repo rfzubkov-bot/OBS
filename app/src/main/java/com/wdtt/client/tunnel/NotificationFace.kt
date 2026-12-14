@@ -11,7 +11,7 @@ object NotificationFace {
 
     /** Цифры подключённого состояния — не чаще раза в столько. */
     const val STATS_MIN_INTERVAL_MS = 5_000L
-    const val NAME_MAX = 12
+    const val NAME_MAX = 20
     /** Оранжевый — белые списки. */
     const val WHITELIST_COLOR = 0xFFFF8A00.toInt()
 
@@ -55,11 +55,21 @@ object NotificationFace {
         return if (n.length <= NAME_MAX) n else n.take(NAME_MAX).trimEnd() + "…"
     }
 
-    /** Заголовок: «OBS · Белые списки», иначе «OBS · <профиль>», иначе «OBS». */
-    fun title(base: String, profileName: String, whitelist: Boolean): String = when {
-        whitelist -> "$base · Белые списки"
-        profileName.isNotBlank() -> "$base · ${shortName(profileName)}"
-        else -> base
+    /**
+     * Заголовок — всегда имя профиля (подписки): «OBS · <профиль>», без него — «OBS».
+     * В 2.2.11–2.2.12 при белых списках имя заменялось на «Белые списки» — теперь они в [subText].
+     */
+    fun title(base: String, profileName: String): String =
+        if (profileName.isNotBlank()) "$base · ${shortName(profileName)}" else base
+
+    /** Строка рядом с именем приложения: состояние сети; null — нечего сказать. */
+    fun subText(whitelist: Boolean): String? = if (whitelist) "Белые списки" else null
+
+    /** Следующий профиль по кругу для кнопки «Сменить профиль»; null — сменить не на что. */
+    fun nextProfile(ids: List<String>, current: String): String? {
+        if (ids.size < 2) return null
+        val i = ids.indexOf(current)
+        return ids[(i + 1).mod(ids.size)]
     }
 
     /**

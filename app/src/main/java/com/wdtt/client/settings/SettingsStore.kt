@@ -31,6 +31,16 @@ class SettingsStore(context: Context) {
         const val VK_AUTH_TEAMS = "teams"
         const val VK_AUTH_ACCOUNT = "account"
         const val VK_AUTH_ANONYMOUS = "anonymous"
+        /** 2.2.13: TURN звонков MAX по аккаунту MAX (com.wdtt.client.max.PersonalMax). */
+        const val VK_AUTH_MAX = "max"
+
+        /** Режим для Go-клиента: MAX идёт как «account» — креды даёт приложение. */
+        fun goVkAuthArg(mode: String?): String =
+            if (mode.equals(VK_AUTH_MAX, ignoreCase = true)) VK_AUTH_ACCOUNT else normalizeVkAuthMode(mode)
+
+        /** Без ссылки на звонок VK: VK Teams и MAX создают звонок сами. */
+        fun needsNoCallLink(mode: String?): Boolean =
+            mode.equals(VK_AUTH_TEAMS, ignoreCase = true) || mode.equals(VK_AUTH_MAX, ignoreCase = true)
 
         /**
          * Способ входа по умолчанию: VK Teams (гость Teams создаёт свой звонок,
@@ -40,6 +50,7 @@ class SettingsStore(context: Context) {
         fun normalizeVkAuthMode(mode: String?): String = when {
             mode.equals(VK_AUTH_ACCOUNT, ignoreCase = true) -> VK_AUTH_ACCOUNT
             mode.equals(VK_AUTH_ANONYMOUS, ignoreCase = true) -> VK_AUTH_ANONYMOUS
+            mode.equals(VK_AUTH_MAX, ignoreCase = true) -> VK_AUTH_MAX
             else -> VK_AUTH_TEAMS
         }
         /** Потоков в одной группе Go-клиента (workersPerGroup). */

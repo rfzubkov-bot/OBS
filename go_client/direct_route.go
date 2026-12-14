@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"sort"
+	"sync/atomic"
 	"time"
 )
 
@@ -102,15 +103,78 @@ func startDirectRoute(ctx context.Context, tp *TurnParams, peer *net.UDPAddr, d 
 	go r.run(ctx)
 }
 
+// whitelistMode — приложение сообщило, что оператор включил белые списки
+// (WHITELIST_ON / WHITELIST_OFF из stdin). Прямой путь до сервера тогда закрыт:
+// прямые потоки не поднимаем, пока списки не снимут (2.2.13; в 2.2.12 они
+// переподключались каждые ~25 с впустую).
+var whitelistMode atomic.Bool
+
+// setWhitelistMode — команда приложения; возвращает true, если состояние сменилось.
+func setWhitelistMode(on bool) bool {
+	if whitelistMode.Swap(on) == on {
+		return false
+	}
+	if on {
+		log.Printf("[МАРШРУТ] Белые списки: прямой путь до сервера закрыт — прямые потоки выключены до их снятия, работаю через VK")
+	} else {
+		log.Printf("[МАРШРУТ] Белые списки сняты: снова пробую сервер напрямую")
+	}
+	return true
+}
+
+// waitWhitelistOff ждёт снятия белых списков; false — контекст завершён.
+func waitWhitelistOff(ctx context.Context) bool {
+	for whitelistMode.Load() {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(time.Second):
+		}
+	}
+	return ctx.Err() == nil
+}
+
+// sessionUntilWhitelist — контекст сессии, который завершается, когда включили белые списки.
+func sessionUntilWhitelist(ctx context.Context) (context.Context, context.CancelFunc) {
+	sctx, cancel := context.WithCancel(ctx)
+	go func() {
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-sctx.Done():
+				return
+			case <-t.C:
+				if whitelistMode.Load() {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	return sctx, cancel
+}
+
 func directWorkerLoop(ctx context.Context, tp *TurnParams, peer *net.UDPAddr, d *Dispatcher,
 	id int, deviceID, password string, stats *Stats) {
 	fails := 0
 	for ctx.Err() == nil {
+		if whitelistMode.Load() {
+			fails = 0
+			if !waitWhitelistOff(ctx) {
+				return
+			}
+		}
 		started := time.Now()
-		_, err := RunSession(ctx, tp, peer, d, "", false, nil, id, &Credentials{},
+		sctx, cancel := sessionUntilWhitelist(ctx)
+		_, err := RunSession(sctx, tp, peer, d, "", false, nil, id, &Credentials{},
 			deviceID, password, stats, nil, 0)
+		cancel()
 		if ctx.Err() != nil {
 			return
+		}
+		if whitelistMode.Load() {
+			continue
 		}
 		if time.Since(started) > time.Minute {
 			fails = 0
@@ -246,6 +310,16 @@ func (r *directRoute) run(ctx context.Context) {
 // step — одно решение переключателя (вынесено для тестов).
 func (r *directRoute) step(now time.Time) {
 	direct, vk, useDirect := r.d.routeSnapshot()
+	if whitelistMode.Load() {
+		// Белые списки: только VK, без штрафа прямому пути — после снятия вернёмся сразу.
+		if useDirect {
+			r.d.SetRoute(false)
+		}
+		r.fails, r.holdUntil = 0, time.Time{}
+		r.healthySince, r.slowSince = time.Time{}, time.Time{}
+		r.directRTT.reset()
+		return
+	}
 	vkCount := len(vk)
 	healthy, silent := 0, 0
 	for _, w := range direct {

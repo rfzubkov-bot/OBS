@@ -136,6 +136,12 @@
 
 
         <activity
+            android:name=".max.MaxLoginActivity"
+            android:exported="false"
+            android:hardwareAccelerated="true"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <activity
             android:name=".vkauth.VkLoginActivity"
             android:exported="false"
             android:hardwareAccelerated="true"

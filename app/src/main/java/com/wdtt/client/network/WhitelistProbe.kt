@@ -224,6 +224,24 @@ object WhitelistProbe {
         if (job?.isActive == true) kicks.trySend(Unit)
     }
 
+    @Volatile private var lastSuspectMs = 0L
+    private const val SUSPECT_MIN_GAP_MS = 60_000L
+
+    internal fun suspectAllowed(lastMs: Long, nowMs: Long): Boolean = nowMs - lastMs >= SUSPECT_MIN_GAP_MS
+
+    /**
+     * Признак белых списков со стороны туннеля (прямой путь до сервера пропал): внеочередная
+     * проверка, не чаще раза в минуту. Решает по-прежнему сама проверка (с подтверждением).
+     */
+    fun suspect(reason: String) {
+        if (job?.isActive != true || _status.value == Status.WHITELIST) return
+        val now = System.currentTimeMillis()
+        if (!suspectAllowed(lastSuspectMs, now)) return
+        lastSuspectMs = now
+        RawLog.add("[СЕТЬ] $reason — проверяю белые списки сейчас")
+        kicks.trySend(Unit)
+    }
+
     private fun publish(context: Context, next: Status) {
         val prev = _status.value
         if (prev == next) return
@@ -239,6 +257,8 @@ object WhitelistProbe {
         // «Только заблокированное»: при белых списках — всё через туннель, без них — снова только заблокированное.
         if (next == Status.WHITELIST || prev == Status.WHITELIST) {
             runCatching { BlockedOnly.onWhitelistChanged(context) }
+            // Прямой путь до сервера: при белых списках выключен, после снятия — снова пробуем.
+            runCatching { TunnelManager.noteWhitelist(next == Status.WHITELIST) }
         }
     }
 

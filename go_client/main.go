@@ -183,6 +183,10 @@ func main() {
 				lowPowerMode.Store(true)
 			case line == "SCREEN_ON":
 				lowPowerMode.Store(false)
+			case line == "WHITELIST_ON":
+				setWhitelistMode(true)
+			case line == "WHITELIST_OFF":
+				setWhitelistMode(false)
 			case line == "NET_CHANGE":
 				netChangeAt.Store(time.Now().UnixNano())
 			case line == "IDLE_ON":

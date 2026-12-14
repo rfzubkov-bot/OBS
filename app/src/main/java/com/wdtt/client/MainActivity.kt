@@ -20,6 +20,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wdtt.client.ui.AppRoot
 import com.wdtt.client.ui.theme.ArdttTheme
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -86,6 +88,9 @@ class MainActivity : ComponentActivity() {
             }
             AppShortcuts.ACTION_STOP_TUNNEL -> TunnelControl.stop(applicationContext, "ярлык «Отключить»")
             Intent.ACTION_VIEW -> intent.data?.let { pendingFileUri.value = it }
+            com.wdtt.client.lite.FailureReport.ACTION_SHARE_LOGS -> lifecycleScope.launch {
+                runCatching { com.wdtt.client.servers.DeployLogExport.share(this@MainActivity) }
+            }
         }
     }
 
