@@ -40,7 +40,8 @@ object NotificationFace {
     fun body(state: State, text: String): String {
         val t = text.trim().trimEnd('.', '…')
         return when (state) {
-            State.CONNECTED -> text.trim().ifEmpty { "Туннель активен" }
+            // 2.2.14: без «Активных: N» — только трафик и пинг.
+            State.CONNECTED -> dropActive(text).ifEmpty { "Туннель активен" }
             State.CONNECTING ->
                 if (t.isEmpty() || t == "Подключение") "Подключается…" else "Подключается: ${t.replaceFirstChar { it.lowercase() }}"
             State.RESTORING -> "Восстанавливаем связь…"
@@ -49,6 +50,10 @@ object NotificationFace {
         }
     }
 
+    /** Убрать «Активных: N |» из строки статистики. */
+    fun dropActive(text: String): String =
+        text.replace(Regex("""Активных:\s*\d+\s*\|?\s*"""), "").trim().trim('|').trim()
+
     /** Имя профиля, укороченное, чтобы система не обрезала имя приложения. */
     fun shortName(name: String): String {
         val n = name.trim()
@@ -56,18 +61,19 @@ object NotificationFace {
     }
 
     /**
-     * 2.2.14: заголовок — состояние сети и путь туннеля, без «OBS» и имени профиля:
-     * «Белые списки · через VK Teams», «Без белых списков · напрямую через сервер».
-     * [whitelist]: true — белые списки, false — их нет, null — ещё не проверяли.
+     * 2.2.14: заголовок — как идёт трафик: «Напрямую через сервер», «Через VK Teams»,
+     * «Через VK», «Через MAX». При белых списках прямой путь закрыт.
      */
     fun title(whitelist: Boolean?, direct: Boolean, via: String, winter: Boolean = false): String {
-        val route = if (direct && whitelist != true) "напрямую через сервер" else "через $via"
-        val head = when (whitelist) {
-            true -> "Белые списки · $route"
-            false -> "Без белых списков · $route"
-            null -> route.replaceFirstChar { it.uppercase() }
-        }
+        val head = if (direct && whitelist != true) "Напрямую через сервер" else "Через $via"
         return if (winter) "$head ❄" else head
+    }
+
+    /** Строка над заголовком (рядом с именем приложения): статус белых списков; null — ещё не проверяли. */
+    fun subText(whitelist: Boolean?): String? = when (whitelist) {
+        true -> "Белые списки"
+        false -> "Без белых списков"
+        null -> null
     }
 
     /** Следующий профиль по кругу для кнопки «Сменить профиль»; null — сменить не на что. */

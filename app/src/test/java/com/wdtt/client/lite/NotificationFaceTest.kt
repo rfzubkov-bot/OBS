@@ -18,13 +18,16 @@ class NotificationFaceTest {
         assertEquals(State.CONNECTED, NotificationFace.state("↓ 1.2 МБ ↑ 300 КБ · 80 мс", connecting = false))
     }
 
-    @Test fun titleShowsNetworkAndRoute() {
-        assertEquals("Белые списки · через VK Teams", NotificationFace.title(true, direct = false, via = "VK Teams"))
+    @Test fun titleShowsRouteSubTextShowsWhitelist() {
+        assertEquals("Через VK Teams", NotificationFace.title(true, direct = false, via = "VK Teams"))
         // При белых списках прямой путь закрыт — даже если флаг ещё не сброшен.
-        assertEquals("Белые списки · через MAX", NotificationFace.title(true, direct = true, via = "MAX"))
-        assertEquals("Без белых списков · напрямую через сервер", NotificationFace.title(false, direct = true, via = "VK"))
-        assertEquals("Без белых списков · через VK", NotificationFace.title(false, direct = false, via = "VK"))
+        assertEquals("Через MAX", NotificationFace.title(true, direct = true, via = "MAX"))
+        assertEquals("Напрямую через сервер", NotificationFace.title(false, direct = true, via = "VK"))
         assertEquals("Через VK Teams ❄", NotificationFace.title(null, direct = false, via = "VK Teams", winter = true))
+        assertEquals("Белые списки", NotificationFace.subText(true))
+        assertEquals("Без белых списков", NotificationFace.subText(false))
+        assertEquals(null, NotificationFace.subText(null))
+        assertEquals("Трафик: 0.22 МБ | Пинг: 138 мс", NotificationFace.dropActive("Активных: 22 | Трафик: 0.22 МБ | Пинг: 138 мс"))
     }
 
     @Test fun nextProfileCycles() {

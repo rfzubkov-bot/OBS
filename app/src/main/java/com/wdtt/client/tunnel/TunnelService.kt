@@ -1287,13 +1287,14 @@ class TunnelService : Service() {
     /** Белые списки в текущей сети (на Wi‑Fi — в мобильной, если её проверили). */
     private fun whitelistShown(): Boolean = WhitelistProbe.shown() == WhitelistProbe.Status.WHITELIST
 
+    private fun whitelistState(): Boolean? = when (WhitelistProbe.shown()) {
+        WhitelistProbe.Status.WHITELIST -> true
+        WhitelistProbe.Status.OPEN -> false
+        else -> null
+    }
+
     private fun notificationTitle(winter: Boolean): String {
-        val wl = when (WhitelistProbe.shown()) {
-            WhitelistProbe.Status.WHITELIST -> true
-            WhitelistProbe.Status.OPEN -> false
-            else -> null
-        }
-        return NotificationFace.title(wl, TunnelManager.routeDirect, TunnelManager.routeVia, winter)
+        return NotificationFace.title(whitelistState(), TunnelManager.routeDirect, TunnelManager.routeVia, winter)
     }
 
     private fun stateIcon(state: NotificationFace.State): Int = when (state) {
@@ -1397,6 +1398,7 @@ class TunnelService : Service() {
             .setSmallIcon(stateIcon(state))
             .setPublicVersion(public)
             .apply {
+                NotificationFace.subText(whitelistState())?.let { setSubText(it) }
                 if (whitelistShown()) setColor(NotificationFace.WHITELIST_COLOR)
                 // Сменить профиль, не открывая приложение (2.2.13, как в RawlineMobile).
                 if (actionName == "STOP" && TunnelManager.profileCount >= 2 && state != NotificationFace.State.CONNECTING) {
@@ -1443,7 +1445,7 @@ class TunnelService : Service() {
 
     private fun updateNotification(text: String) {
         // Ключ с заголовком: смена белых списков меняет только заголовок.
-        val title = "$notificationOn|${notificationTitle(com.wdtt.client.ui.winter.Winter.active(this))}|${whitelistShown()}|${TunnelManager.profileCount}"
+        val title = "$notificationOn|${notificationTitle(com.wdtt.client.ui.winter.Winter.active(this))}|${whitelistState()}|${TunnelManager.profileCount}"
         val state = NotificationFace.state(text, TunnelManager.isConnecting.value && !TunnelManager.running.value)
         val now = android.os.SystemClock.elapsedRealtime()
         lastShownText = text
