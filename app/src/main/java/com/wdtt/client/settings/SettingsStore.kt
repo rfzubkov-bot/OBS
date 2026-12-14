@@ -33,14 +33,20 @@ class SettingsStore(context: Context) {
         const val VK_AUTH_ANONYMOUS = "anonymous"
         /** 2.2.13: TURN звонков MAX по аккаунту MAX (com.wdtt.client.max.PersonalMax). */
         const val VK_AUTH_MAX = "max"
+        /** 2.2.15: канал «Прямой» — сервер напрямую, VK Teams в запасе (go_client/direct_route.go). */
+        const val VK_AUTH_DIRECT = "direct"
 
         /** Режим для Go-клиента: MAX идёт как «account» — креды даёт приложение. */
-        fun goVkAuthArg(mode: String?): String =
-            if (mode.equals(VK_AUTH_MAX, ignoreCase = true)) VK_AUTH_ACCOUNT else normalizeVkAuthMode(mode)
+        fun goVkAuthArg(mode: String?): String = when {
+            mode.equals(VK_AUTH_MAX, ignoreCase = true) -> VK_AUTH_ACCOUNT
+            mode.equals(VK_AUTH_DIRECT, ignoreCase = true) -> VK_AUTH_TEAMS
+            else -> normalizeVkAuthMode(mode)
+        }
 
         /** Без ссылки на звонок VK: VK Teams и MAX создают звонок сами. */
         fun needsNoCallLink(mode: String?): Boolean =
-            mode.equals(VK_AUTH_TEAMS, ignoreCase = true) || mode.equals(VK_AUTH_MAX, ignoreCase = true)
+            mode.equals(VK_AUTH_TEAMS, ignoreCase = true) || mode.equals(VK_AUTH_MAX, ignoreCase = true) ||
+                mode.equals(VK_AUTH_DIRECT, ignoreCase = true)
 
         /**
          * Способ входа по умолчанию: VK Teams (гость Teams создаёт свой звонок,
@@ -51,6 +57,7 @@ class SettingsStore(context: Context) {
             mode.equals(VK_AUTH_ACCOUNT, ignoreCase = true) -> VK_AUTH_ACCOUNT
             mode.equals(VK_AUTH_ANONYMOUS, ignoreCase = true) -> VK_AUTH_ANONYMOUS
             mode.equals(VK_AUTH_MAX, ignoreCase = true) -> VK_AUTH_MAX
+            mode.equals(VK_AUTH_DIRECT, ignoreCase = true) -> VK_AUTH_DIRECT
             else -> VK_AUTH_TEAMS
         }
         /** Потоков в одной группе Go-клиента (workersPerGroup). */
@@ -129,6 +136,8 @@ class SettingsStore(context: Context) {
         private val CAPTCHA_SOLVE_METHOD = stringPreferencesKey("captcha_solve_method") // "manual" or "auto"
         private val CAPTCHA_WBV_SOLVE_METHOD = stringPreferencesKey("captcha_wbv_solve_method") // "manual" or "auto"
 
+        /** 2.2.15: канал выбран в новом списке (до этого «Прямой» был отдельным переключателем). */
+        private val CHANNEL_CHOSEN = booleanPreferencesKey("channel_chosen_2215")
         private val VK_AUTH_MODE = stringPreferencesKey("vk_auth_mode") // "account" or "anonymous"
         private val VK_ANON_PATH = stringPreferencesKey("vk_anon_path") // "vkcalls" or "legacy"
         private val GO_DNS_PRESET = stringPreferencesKey("go_dns_preset") // yandex/cloudflare/google/custom
@@ -519,7 +528,12 @@ class SettingsStore(context: Context) {
     // ═══ Captcha Solve Mode ═══
     val captchaMode: Flow<String> = dataStore.data.map { it[CAPTCHA_MODE] ?: "auto" }
     val captchaSolveMethod: Flow<String> = dataStore.data.map { it[CAPTCHA_SOLVE_METHOD] ?: "auto" }
-    val vkAuthMode: Flow<String> = dataStore.data.map { normalizeVkAuthMode(it[VK_AUTH_MODE]) }
+    val vkAuthMode: Flow<String> = dataStore.data.map { p ->
+        val m = p[VK_AUTH_MODE]
+        // До 2.2.15 VK Teams + «Напрямую, когда можно» (по умолчанию) — это нынешний «Прямой».
+        if (p[CHANNEL_CHOSEN] != true && (m == null || m.equals(VK_AUTH_TEAMS, true)) && p[DIRECT_ROUTE] != false) VK_AUTH_DIRECT
+        else normalizeVkAuthMode(m)
+    }
     val vkAnonPath: Flow<String> = dataStore.data.map { it[VK_ANON_PATH] ?: "vkcalls" }
     val goDnsPreset: Flow<String> = dataStore.data.map { normalizeGoDnsPreset(it[GO_DNS_PRESET]) }
     val goDnsCustom: Flow<String> = dataStore.data.map { it[GO_DNS_CUSTOM] ?: "" }
@@ -900,7 +914,10 @@ class SettingsStore(context: Context) {
 
     suspend fun saveVkAuthMode(mode: String) {
         val normalized = normalizeVkAuthMode(mode)
+        // 2.2.15: канал выбран — временный переход на запасной сбрасывается.
+        com.wdtt.client.lite.ChannelFallback.reset()
         dataStore.edit { prefs ->
+            prefs[CHANNEL_CHOSEN] = true
             prefs[VK_AUTH_MODE] = normalized
         }
     }

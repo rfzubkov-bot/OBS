@@ -612,19 +612,22 @@ private fun ConnectionSection(settings: SettingsStore) {
                 "TCP+UDP — половина потоков через TCP, половина через UDP. Если оператор душит один из протоколов, вторая половина продолжает работать без переключения. Стоит по умолчанию."
         )
 
-        Text("Способ подключения", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+        Text("Канал входа", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
         val authMode by settings.vkAuthMode.collectAsStateWithLifecycle(SettingsStore.VK_AUTH_TEAMS)
         val ctx = androidx.compose.ui.platform.LocalContext.current
         var vkSignedIn by remember { mutableStateOf(com.wdtt.client.vkauth.VkSession.hasSessionCookie()) }
-        val teamsMode = authMode.equals(SettingsStore.VK_AUTH_TEAMS, true)
+        val directMode = authMode.equals(SettingsStore.VK_AUTH_DIRECT, true)
+        val teamsMode = authMode.equals(SettingsStore.VK_AUTH_TEAMS, true) || directMode
         val maxMode = authMode.equals(SettingsStore.VK_AUTH_MAX, true)
         ArdttChoiceChipRow(
             choices = listOf(
+                ArdttChoice(SettingsStore.VK_AUTH_DIRECT, "Прямой"),
                 ArdttChoice(SettingsStore.VK_AUTH_TEAMS, "VK Teams"),
                 ArdttChoice(SettingsStore.VK_AUTH_ACCOUNT, "Аккаунт VK"),
                 ArdttChoice(SettingsStore.VK_AUTH_MAX, "MAX"),
             ),
             selected = when {
+                directMode -> SettingsStore.VK_AUTH_DIRECT
                 teamsMode -> SettingsStore.VK_AUTH_TEAMS
                 maxMode -> SettingsStore.VK_AUTH_MAX
                 else -> SettingsStore.VK_AUTH_ACCOUNT
@@ -652,7 +655,20 @@ private fun ConnectionSection(settings: SettingsStore) {
                         maxBusy = true
                         val r = com.wdtt.client.max.MaxLoginActivity.login((ctx as? android.app.Activity) ?: ctx)
                         maxBound = personalMax.bound()
-                        maxNote = if (r.isSuccess && maxBound) "MAX привязан. Подключайтесь." else (r.exceptionOrNull()?.message ?: "Вход в MAX не завершён")
+                        if (r.isSuccess && maxBound) {
+                            // 2.2.15: сразу войти в звонок MAX (создать и получить TURN), как вход в звонок VK.
+                            maxNote = "MAX привязан. Вхожу в звонок…"
+                            maxNote = runCatching { personalMax.credentials() }.fold(
+                                onSuccess = {
+                                    if (com.wdtt.client.TunnelManager.running.value) com.wdtt.client.TunnelControl.restart(ctx)
+                                    "Звонок MAX готов: TURN получен (серверов ${it.urls.size})." +
+                                        if (com.wdtt.client.TunnelManager.running.value) " Переподключаюсь через MAX." else " Подключайтесь."
+                                },
+                                onFailure = { "MAX привязан, но войти в звонок не удалось: ${it.message}" },
+                            )
+                        } else {
+                            maxNote = r.exceptionOrNull()?.message ?: "Вход в MAX не завершён"
+                        }
                         maxBusy = false
                     }
                 },
@@ -673,7 +689,10 @@ private fun ConnectionSection(settings: SettingsStore) {
             )
         }
         Hint(
+            "Если выбранный канал недоступен, OBS сам перейдёт на следующий: прямой → VK Teams → аккаунт VK → MAX → снова прямой. " +
+                "Аккаунт VK и MAX участвуют, только если вы в них вошли. Через 30 минут или при новом выборе OBS снова пробует выбранный канал.\n" +
             when {
+                directMode -> "Прямой: без белых списков OBS ходит к серверу напрямую — быстрее, чем через VK. Если прямой путь закрыли, за 2–3 секунды переходит на VK Teams."
                 maxMode -> "Звонки MAX по вашему аккаунту MAX: войдите в MAX — OBS сам создаст группу «OBS» и звонит в ней. Нужен на случай, если VK закроет звонки. Данные входа хранятся зашифрованными только на телефоне."
                 teamsMode && vkSignedIn -> "Подключение через VK Teams без аккаунта VK и ссылок на звонок. Если VK Teams недоступен, OBS перейдёт на ваш аккаунт VK."
                 teamsMode -> "Подключение через VK Teams без аккаунта VK и ссылок на звонок. Вход в аккаунт VK нужен только как запасной путь, если VK Teams будет недоступен."

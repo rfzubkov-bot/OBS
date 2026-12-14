@@ -477,7 +477,8 @@ object TunnelManager {
                 val targetHash = if (proxyLink != null && bridgeLink == null) "proxy" else if (activeHashIndex == 0) params.vkHashes else params.secondaryVkHash
                 
                 // Robust hash parsing: split by comma, newline, or whitespace
-                val teamsMode = params.vkAuthMode.equals(SettingsStore.VK_AUTH_TEAMS, ignoreCase = true)
+                val teamsMode = params.vkAuthMode.equals(SettingsStore.VK_AUTH_TEAMS, ignoreCase = true) ||
+                    params.vkAuthMode.equals(SettingsStore.VK_AUTH_DIRECT, ignoreCase = true)
                 val parsedHashes = targetHash
                     .split(Regex("[,\\s\\n]+"))
                     .map { it.trim() }
@@ -785,6 +786,7 @@ object TunnelManager {
                         throw e
                     } catch (e: Exception) {
                         val msg = e.message ?: e::class.java.simpleName
+                        if (fallBackChannel(appContext, SettingsStore.VK_AUTH_MAX, isSwitching, msg)) return@launch
                         updateLog("max_auth_fail", "[MAX] Не удалось получить TURN MAX: $msg", 99, true)
                         abortStart(isSwitching, "MAX: $msg")
                         return@launch
@@ -820,6 +822,7 @@ object TunnelManager {
                     } catch (e: Exception) {
                         val msg = e.message ?: e::class.java.simpleName
                         if (switchToBackupVkAccount(appContext, msg)) return@launch
+                        if (fallBackChannel(appContext, SettingsStore.VK_AUTH_ACCOUNT, isSwitching, msg)) return@launch
                         updateLog("vk_auth_fail", "Ошибка авторизации VK: $msg", 99, true)
                         failConnectionPipeline(ConnectionStep.VK)
                         abortStart(isSwitching, msg)
@@ -852,7 +855,8 @@ object TunnelManager {
                     env["OBS_BLOCK_QUIC"] = "1"
                 }
                 // 2.2.9: прямой маршрут до сервера, VK в запасе (go_client/direct_route.go, только rawtun).
-                if (runCatching { SettingsStore(context).directRoute.first() }.getOrDefault(true)) {
+                // 2.2.15: только в канале «Прямой»; в остальных каналах — принудительно через выбранный.
+                if (params.vkAuthMode.equals(SettingsStore.VK_AUTH_DIRECT, ignoreCase = true)) {
                     env["OBS_DIRECT_ROUTE"] = "1"
                 }
 
@@ -2287,6 +2291,21 @@ object TunnelManager {
     @Volatile private var teamsUnavailableHandled = false
 
     /**
+     * 2.2.15: канал [failed] не дал войти — временно переходим на следующий (VK Teams →
+     * аккаунт VK → MAX по кругу) и переподключаемся. false — переходить некуда.
+     */
+    private suspend fun fallBackChannel(ctx: android.content.Context, failed: String, isSwitching: Boolean, reason: String): Boolean {
+        val signedIn = withContext(Dispatchers.Main) { com.wdtt.client.vkauth.VkSession.hasSessionCookie() }
+        val next = com.wdtt.client.lite.ChannelFallback.onFailed(failed, { com.wdtt.client.lite.ChannelFallback.available(ctx, it, signedIn) })
+            ?: return false
+        val name = com.wdtt.client.lite.ChannelFallback.name(next)
+        updateLog("channel_fallback", "[КАНАЛ] ${com.wdtt.client.lite.ChannelFallback.name(failed)} недоступен ($reason) — подключаюсь через $name", 1, false)
+        abortStart(isSwitching, "Переход на $name")
+        withContext(Dispatchers.Main) { TunnelControl.restart(ctx) }
+        return true
+    }
+
+    /**
      * VK Teams не выдал TURN-креды (гость/звонок не создались). Выполнен вход в аккаунт
      * VK — переключаемся на аккаунт и переподключаемся. Входа нет — понятная ошибка
      * вместо бесконечных попыток: VK Teams временно недоступен.
@@ -2294,20 +2313,22 @@ object TunnelManager {
     private fun handleTeamsUnavailable() {
         val ctx = lastContext?.get()?.applicationContext ?: return
         scope.launch {
+            // В канале «Прямой» сервер отвечает напрямую — VK Teams лишь запас, канал не меняем.
+            if (currentParams?.vkAuthMode.equals(SettingsStore.VK_AUTH_DIRECT, ignoreCase = true) && routeDirect) {
+                updateLog("vk_teams_fallback", "[КАНАЛ] VK Teams недоступен, но прямой путь работает — остаюсь на нём", 1, false)
+                return@launch
+            }
             val signedIn = withContext(Dispatchers.Main) { com.wdtt.client.vkauth.VkSession.hasSessionCookie() }
-            if (signedIn) {
-                SettingsStore(ctx).saveVkAuthMode(SettingsStore.VK_AUTH_ACCOUNT)
-                updateLog("vk_teams_fallback", "[VK] VK Teams недоступен — подключаюсь через ваш аккаунт VK", 1, false)
-                com.wdtt.client.lite.RawLog.add("[VK] teams unavailable -> account mode")
-                withContext(Dispatchers.Main) { TunnelControl.restart(ctx) }
-            } else if (com.wdtt.client.vkauth.VkAccounts.hasBackup(ctx) &&
+            // 2.2.15: следующий канал по кругу (аккаунт VK → MAX), временно — настройка не меняется.
+            val next = com.wdtt.client.lite.ChannelFallback.onFailed(SettingsStore.VK_AUTH_TEAMS, { com.wdtt.client.lite.ChannelFallback.available(ctx, it, signedIn) })
+            if (next == SettingsStore.VK_AUTH_ACCOUNT && !signedIn) {
                 com.wdtt.client.vkauth.VkAccounts.swap(ctx, "VK Teams недоступен, основного входа нет")
-            ) {
-                SettingsStore(ctx).saveVkAuthMode(SettingsStore.VK_AUTH_ACCOUNT)
-                updateLog("vk_teams_fallback", "[VK] VK Teams недоступен — подключаюсь через резервный аккаунт VK", 1, false)
+            }
+            if (next != null) {
+                updateLog("vk_teams_fallback", "[КАНАЛ] VK Teams недоступен — подключаюсь через ${com.wdtt.client.lite.ChannelFallback.name(next)}", 1, false)
                 withContext(Dispatchers.Main) { TunnelControl.restart(ctx) }
             } else {
-                val msg = "VK Teams сейчас недоступен. Войдите в аккаунт VK: Настройки → «Вход в звонок VK»."
+                val msg = "VK Teams сейчас недоступен. Войдите в аккаунт VK или MAX в настройках подключения."
                 updateLog("vk_teams_closed", msg, 99, true)
                 lastFatalError.value = msg
                 withContext(Dispatchers.Main) { TunnelControl.stop(ctx, "VK Teams недоступен, входа в аккаунт VK нет") }

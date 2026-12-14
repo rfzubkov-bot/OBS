@@ -19,14 +19,13 @@ class NotificationFaceTest {
     }
 
     @Test fun titleShowsRouteSubTextShowsWhitelist() {
-        assertEquals("Через VK Teams", NotificationFace.title(true, direct = false, via = "VK Teams"))
-        // При белых списках прямой путь закрыт — даже если флаг ещё не сброшен.
-        assertEquals("Через MAX", NotificationFace.title(true, direct = true, via = "MAX"))
-        assertEquals("Напрямую через сервер", NotificationFace.title(false, direct = true, via = "VK"))
+        assertEquals("Работают БС", NotificationFace.title(true, direct = false, via = "VK Teams"))
+        assertEquals("Нет БС", NotificationFace.title(false, direct = true, via = "VK"))
         assertEquals("Через VK Teams ❄", NotificationFace.title(null, direct = false, via = "VK Teams", winter = true))
-        assertEquals("Белые списки", NotificationFace.subText(true))
-        assertEquals("Без белых списков", NotificationFace.subText(false))
-        assertEquals(null, NotificationFace.subText(null))
+        // При белых списках прямой путь закрыт — даже если флаг ещё не сброшен.
+        assertEquals("Через MAX · Пинг: 1 мс", NotificationFace.text(true, direct = true, via = "MAX", body = "Пинг: 1 мс"))
+        assertEquals("Напрямую через сервер\nПинг: 1 мс", NotificationFace.text(false, direct = true, via = "VK", body = "Пинг: 1 мс", separator = "\n"))
+        assertEquals("Пинг: 1 мс", NotificationFace.text(null, direct = false, via = "VK", body = "Пинг: 1 мс"))
         assertEquals("Трафик: 0.22 МБ | Пинг: 138 мс", NotificationFace.dropActive("Активных: 22 | Трафик: 0.22 МБ | Пинг: 138 мс"))
     }
 

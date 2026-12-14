@@ -179,7 +179,7 @@ class TunnelService : Service() {
                             protocol = intent.getStringExtra("protocol")?.takeIf { it.isNotEmpty() } ?: store.protocol.first(),
                             captchaMode = sanitizeCaptchaMode(intent.getStringExtra("captcha_mode")?.takeIf { it.isNotEmpty() } ?: store.captchaMode.first()),
                             captchaSolveMethod = intent.getStringExtra("captcha_solve_method")?.takeIf { it.isNotEmpty() } ?: store.captchaSolveMethod.first(),
-                            vkAuthMode = intent.getStringExtra("vk_auth_mode")?.takeIf { it.isNotEmpty() } ?: store.vkAuthMode.first(),
+                            vkAuthMode = com.wdtt.client.lite.ChannelFallback.effective(intent.getStringExtra("vk_auth_mode")?.takeIf { it.isNotEmpty() } ?: store.vkAuthMode.first()),
                             vkAnonPath = vkAnonPath,
                             goDnsArg = goDnsArg,
                             obfsMode = obfsMode,
@@ -269,7 +269,7 @@ class TunnelService : Service() {
                     connectionPassword = store.connectionPassword.first(),
                     captchaMode = sanitizeCaptchaMode(store.captchaMode.first()),
                     captchaSolveMethod = store.captchaSolveMethod.first(),
-                    vkAuthMode = store.vkAuthMode.first(),
+                    vkAuthMode = com.wdtt.client.lite.ChannelFallback.effective(store.vkAuthMode.first()),
                     vkAnonPath = SettingsStore.normalizeVkAnonPath(store.vkAnonPath.first()),
                     goDnsArg = store.resolveGoDnsArg(),
                     obfsMode = SettingsStore.normalizeObfsMode(store.obfsMode.first()),
@@ -1394,11 +1394,15 @@ class TunnelService : Service() {
             .build()
         return NotificationCompat.Builder(this, TUNNEL_NOTIFICATION_CHANNEL_ID)
             .setContentTitle(title)
-            .setContentText(NotificationFace.body(state, text))
             .setSmallIcon(stateIcon(state))
             .setPublicVersion(public)
             .apply {
-                NotificationFace.subText(whitelistState())?.let { setSubText(it) }
+                // 2.2.15: «Работают БС»/«Нет БС» в заголовке, ниже — путь трафика, затем трафик и пинг.
+                val wl = whitelistState()
+                val body = NotificationFace.body(state, text)
+                setContentText(NotificationFace.text(wl, TunnelManager.routeDirect, TunnelManager.routeVia, body))
+                setStyle(NotificationCompat.BigTextStyle().bigText(
+                    NotificationFace.text(wl, TunnelManager.routeDirect, TunnelManager.routeVia, body, "\n")))
                 if (whitelistShown()) setColor(NotificationFace.WHITELIST_COLOR)
                 // Сменить профиль, не открывая приложение (2.2.13, как в RawlineMobile).
                 if (actionName == "STOP" && TunnelManager.profileCount >= 2 && state != NotificationFace.State.CONNECTING) {

@@ -285,22 +285,7 @@ fun AppsScreen(settingsStore: SettingsStore) {
                         )
                     }
                 }
-                item(key = "direct-route") {
-                    val directRoute by settingsStore.directRoute.collectAsStateWithLifecycle(true)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        ArdttSwitchRow(
-                            title = "Напрямую, когда можно",
-                            checked = directRoute,
-                            onCheckedChange = { on -> scope.launch { settingsStore.saveDirectRoute(on) } },
-                        )
-                        Text(
-                            "Без белых списков OBS ходит к серверу напрямую — быстрее, чем через VK. " +
-                                "Если прямой путь закрыли, за 2–3 секунды переходит на VK. Действует со следующего подключения.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+                // 2.2.15: «Напрямую, когда можно» — теперь канал «Прямой» в настройках («Канал входа»).
                 item(key = "block-quic") {
                     val blockQuic by settingsStore.blockQuic.collectAsStateWithLifecycle(true)
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

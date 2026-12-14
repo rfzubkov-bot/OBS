@@ -60,21 +60,26 @@ object NotificationFace {
         return if (n.length <= NAME_MAX) n else n.take(NAME_MAX).trimEnd() + "…"
     }
 
+    /** Как идёт трафик: «Напрямую через сервер», «Через VK Teams», «Через VK», «Через MAX». При белых списках прямой путь закрыт. */
+    fun route(whitelist: Boolean?, direct: Boolean, via: String): String =
+        if (direct && whitelist != true) "Напрямую через сервер" else "Через $via"
+
     /**
-     * 2.2.14: заголовок — как идёт трафик: «Напрямую через сервер», «Через VK Teams»,
-     * «Через VK», «Через MAX». При белых списках прямой путь закрыт.
+     * 2.2.15: первая строка (заголовок) — белые списки: «Работают БС» / «Нет БС»
+     * (строка над заголовком на части прошивок не видна). Пока не проверяли — путь трафика.
      */
     fun title(whitelist: Boolean?, direct: Boolean, via: String, winter: Boolean = false): String {
-        val head = if (direct && whitelist != true) "Напрямую через сервер" else "Через $via"
+        val head = when (whitelist) {
+            true -> "Работают БС"
+            false -> "Нет БС"
+            null -> route(whitelist, direct, via)
+        }
         return if (winter) "$head ❄" else head
     }
 
-    /** Строка над заголовком (рядом с именем приложения): статус белых списков; null — ещё не проверяли. */
-    fun subText(whitelist: Boolean?): String? = when (whitelist) {
-        true -> "Белые списки"
-        false -> "Без белых списков"
-        null -> null
-    }
+    /** Текст под заголовком: сначала путь трафика (если его нет в заголовке), затем [body]. */
+    fun text(whitelist: Boolean?, direct: Boolean, via: String, body: String, separator: String = " · "): String =
+        if (whitelist == null) body else route(whitelist, direct, via) + separator + body
 
     /** Следующий профиль по кругу для кнопки «Сменить профиль»; null — сменить не на что. */
     fun nextProfile(ids: List<String>, current: String): String? {
