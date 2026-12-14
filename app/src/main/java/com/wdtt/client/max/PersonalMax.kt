@@ -105,7 +105,41 @@ class PersonalMax(context: Context) {
      * INIT (6) с профилем веб-клиента, LOGIN (19) сохранённым токеном, затем
      * токен звонков (158). Сессия привязана к deviceId из окна входа.
      */
-    private suspend fun authorize(account: JSONObject): String = withTimeoutOrNull(15_000) {
+    private suspend fun authorize(account: JSONObject): String = session(account) { exchange ->
+        val token = exchange(158, emptyMap())["token"] as? String
+        check(!token.isNullOrBlank() && token != account.getString("token")) { "MAX не выдал токен звонка" }
+        token
+    }
+
+    /**
+     * 2.2.14: группа для звонка создаётся сама — как web.max.ru создаёт групповой чат
+     * (MSG_SEND 64 с вложением CONTROL «new», по PyMax). Возвращает номер нового чата.
+     */
+    suspend fun createGroup(token: String, device: String): String = withContext(Dispatchers.IO) {
+        val account = JSONObject().put("token", token).put("device_id", device)
+        session(account, persist = false) { exchange ->
+            val reply = exchange(64, mapOf(
+                "message" to mapOf(
+                    "cid" to System.currentTimeMillis(),
+                    "attaches" to listOf(mapOf("_type" to "CONTROL", "event" to "new", "chatType" to "CHAT",
+                        "title" to GROUP_TITLE, "userIds" to emptyList<Long>())),
+                ),
+                "notify" to false,
+            ))
+            @Suppress("UNCHECKED_CAST")
+            val id = (reply["chat"] as? Map<String, Any?>)?.get("id")?.toString()
+                ?: ((reply["message"] as? Map<String, Any?>)?.get("chatId"))?.toString()
+                ?: reply["chatId"]?.toString()
+            checkNotNull(id?.takeIf { Regex("-?[0-9]{1,63}").matches(it) }) { "MAX не создал группу для звонка" }
+                .also { RawLog.add("[MAX] Группа «$GROUP_TITLE» для звонка создана") }
+        }
+    }
+
+    private suspend fun <T> session(
+        account: JSONObject,
+        persist: Boolean = true,
+        block: suspend (suspend (Int, Map<String, Any?>) -> Map<String, Any?>) -> T,
+    ): T = withTimeoutOrNull(15_000) {
         val messages = Channel<ByteArray>(32)
         val socket = http.newWebSocket(Request.Builder().url("wss://api.oneme.ru/websocket")
             .header("Origin", "https://web.max.ru").header("User-Agent", DESKTOP_AGENT).build(), object : WebSocketListener() {
@@ -145,10 +179,11 @@ class PersonalMax(context: Context) {
             @Suppress("UNCHECKED_CAST")
             val updated = ((reply["tokenAttrs"] as? Map<String, Any?>)?.get("LOGIN") as? Map<String, Any?>)?.get("token") as? String
                 ?: reply["token"] as? String
-            if (!updated.isNullOrBlank() && updated != account.getString("token")) save(account.put("token", updated))
-            val token = exchange(158, emptyMap())["token"] as? String
-            check(!token.isNullOrBlank() && token != account.getString("token")) { "MAX не выдал токен звонка" }
-            token
+            if (!updated.isNullOrBlank() && updated != account.getString("token")) {
+                account.put("token", updated)
+                if (persist) save(account)
+            }
+            block { op, payload -> exchange(op, payload) }
         } finally { socket.cancel(); messages.cancel() }
     } ?: error("MAX не ответил вовремя")
 
@@ -184,6 +219,7 @@ class PersonalMax(context: Context) {
     companion object {
         /** Ключ звонка для Go-клиента (вместо хеша VK). */
         const val TURN_KEY = "personal-max"
+        const val GROUP_TITLE = "OBS"
         private const val APPLICATION_KEY = "CNHIJPLGDIHBABABA"
         private const val DESKTOP_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36"

@@ -66,6 +66,15 @@ internal object MaxFrames {
                 }
                 for ((key, item) in value) { pack(out, key.toString()); pack(out, item) }
             }
+            is List<*> -> {
+                // 2.2.14: массивы — для создания группы (userIds).
+                when {
+                    value.size < 16 -> out.write(0x90 or value.size)
+                    value.size < 65536 -> { out.write(0xdc); writeBE(out, value.size.toLong(), 2) }
+                    else -> { out.write(0xdd); writeBE(out, value.size.toLong(), 4) }
+                }
+                for (item in value) pack(out, item)
+            }
             else -> throw IllegalArgumentException("msgpack: ${value::class.java.simpleName}")
         }
     }

@@ -1288,8 +1288,12 @@ class TunnelService : Service() {
     private fun whitelistShown(): Boolean = WhitelistProbe.shown() == WhitelistProbe.Status.WHITELIST
 
     private fun notificationTitle(winter: Boolean): String {
-        val base = if (winter) "OBS ❄" else "OBS"
-        return NotificationFace.title(base, TunnelManager.activeProfileName)
+        val wl = when (WhitelistProbe.shown()) {
+            WhitelistProbe.Status.WHITELIST -> true
+            WhitelistProbe.Status.OPEN -> false
+            else -> null
+        }
+        return NotificationFace.title(wl, TunnelManager.routeDirect, TunnelManager.routeVia, winter)
     }
 
     private fun stateIcon(state: NotificationFace.State): Int = when (state) {
@@ -1393,7 +1397,6 @@ class TunnelService : Service() {
             .setSmallIcon(stateIcon(state))
             .setPublicVersion(public)
             .apply {
-                NotificationFace.subText(whitelistShown())?.let { setSubText(it) }
                 if (whitelistShown()) setColor(NotificationFace.WHITELIST_COLOR)
                 // Сменить профиль, не открывая приложение (2.2.13, как в RawlineMobile).
                 if (actionName == "STOP" && TunnelManager.profileCount >= 2 && state != NotificationFace.State.CONNECTING) {

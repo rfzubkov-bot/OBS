@@ -92,6 +92,12 @@ object TunnelManager {
     /** Сколько профилей: кнопка «Сменить профиль» в уведомлении — от двух. */
     @Volatile var profileCount = 0
         private set
+    /** 2.2.14: чем идёт туннель — «VK Teams», «VK» или «MAX» (для заголовка уведомления). */
+    @Volatile var routeVia = "VK Teams"
+        private set
+    /** 2.2.14: Go-клиент сейчас ходит до сервера напрямую ([МАРШРУТ] Напрямую до сервера). */
+    @Volatile var routeDirect = false
+        private set
     private var lastSavedTrafficMb = 0.0
     private var lastSessionTrafficMb = 0.0
 
@@ -826,6 +832,12 @@ object TunnelManager {
                     return@launch
                 }
 
+                routeDirect = false
+                routeVia = when {
+                    maxMode -> "MAX"
+                    cmd.getOrNull(cmd.indexOf("-vk-auth") + 1) == SettingsStore.VK_AUTH_ACCOUNT -> "VK"
+                    else -> "VK Teams"
+                }
                 val pb = ProcessBuilder(cmd)
                 pb.directory(context.filesDir) // Устанавливаем рабочую директорию
                 pb.redirectErrorStream(true)
@@ -1016,6 +1028,8 @@ object TunnelManager {
                         lastQuotaErrorAtMs = System.currentTimeMillis()
                     }
                     // Прямой путь до сервера пропал — частый первый признак белых списков: проверить сразу (2.2.13).
+                    if (line.contains("[МАРШРУТ] Напрямую до сервера")) routeDirect = true
+                    if (line.contains("[МАРШРУТ] Через VK") || line.contains("[МАРШРУТ] Белые списки: прямой путь")) routeDirect = false
                     if (line.contains("[МАРШРУТ] Через VK") && line.contains("не отвечает")) {
                         com.wdtt.client.WhitelistProbe.suspect("прямой путь до сервера перестал отвечать")
                     }

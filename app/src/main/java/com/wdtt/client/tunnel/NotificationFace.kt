@@ -56,14 +56,19 @@ object NotificationFace {
     }
 
     /**
-     * Заголовок — всегда имя профиля (подписки): «OBS · <профиль>», без него — «OBS».
-     * В 2.2.11–2.2.12 при белых списках имя заменялось на «Белые списки» — теперь они в [subText].
+     * 2.2.14: заголовок — состояние сети и путь туннеля, без «OBS» и имени профиля:
+     * «Белые списки · через VK Teams», «Без белых списков · напрямую через сервер».
+     * [whitelist]: true — белые списки, false — их нет, null — ещё не проверяли.
      */
-    fun title(base: String, profileName: String): String =
-        if (profileName.isNotBlank()) "$base · ${shortName(profileName)}" else base
-
-    /** Строка рядом с именем приложения: состояние сети; null — нечего сказать. */
-    fun subText(whitelist: Boolean): String? = if (whitelist) "Белые списки" else null
+    fun title(whitelist: Boolean?, direct: Boolean, via: String, winter: Boolean = false): String {
+        val route = if (direct && whitelist != true) "напрямую через сервер" else "через $via"
+        val head = when (whitelist) {
+            true -> "Белые списки · $route"
+            false -> "Без белых списков · $route"
+            null -> route.replaceFirstChar { it.uppercase() }
+        }
+        return if (winter) "$head ❄" else head
+    }
 
     /** Следующий профиль по кругу для кнопки «Сменить профиль»; null — сменить не на что. */
     fun nextProfile(ids: List<String>, current: String): String? {

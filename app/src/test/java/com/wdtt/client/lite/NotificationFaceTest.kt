@@ -18,12 +18,13 @@ class NotificationFaceTest {
         assertEquals(State.CONNECTED, NotificationFace.state("↓ 1.2 МБ ↑ 300 КБ · 80 мс", connecting = false))
     }
 
-    @Test fun titleAlwaysShowsProfileWhitelistGoesToSubText() {
-        assertEquals("OBS · Нидерланды", NotificationFace.title("OBS", "Нидерланды"))
-        assertEquals("OBS · Очень длинное имя се…", NotificationFace.title("OBS", "Очень длинное имя сервера"))
-        assertEquals("OBS", NotificationFace.title("OBS", ""))
-        assertEquals("Белые списки", NotificationFace.subText(whitelist = true))
-        assertEquals(null, NotificationFace.subText(whitelist = false))
+    @Test fun titleShowsNetworkAndRoute() {
+        assertEquals("Белые списки · через VK Teams", NotificationFace.title(true, direct = false, via = "VK Teams"))
+        // При белых списках прямой путь закрыт — даже если флаг ещё не сброшен.
+        assertEquals("Белые списки · через MAX", NotificationFace.title(true, direct = true, via = "MAX"))
+        assertEquals("Без белых списков · напрямую через сервер", NotificationFace.title(false, direct = true, via = "VK"))
+        assertEquals("Без белых списков · через VK", NotificationFace.title(false, direct = false, via = "VK"))
+        assertEquals("Через VK Teams ❄", NotificationFace.title(null, direct = false, via = "VK Teams", winter = true))
     }
 
     @Test fun nextProfileCycles() {

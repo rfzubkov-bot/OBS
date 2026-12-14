@@ -37,6 +37,8 @@ import kotlin.coroutines.resume
 class MaxLoginActivity : ComponentActivity() {
 
     private var saved = false
+    /** Группу создаём один раз за окно — чтобы при сбое не наплодить чатов. */
+    private var groupTried = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,7 +47,7 @@ class MaxLoginActivity : ComponentActivity() {
         val status = TextView(this).apply {
             setPadding(32, 48, 32, 24)
             textSize = 15f
-            text = "Войдите в свой аккаунт MAX, затем создайте или откройте групповой чат — в нём OBS будет создавать звонок."
+            text = "Войдите в свой аккаунт MAX — группу для звонка OBS создаст сам и закроет это окно."
         }
         val web = WebView(this).apply {
             settings.javaScriptEnabled = true
@@ -76,10 +78,17 @@ class MaxLoginActivity : ComponentActivity() {
                     val token = session.optString("token")
                     val device = session.optString("device")
                     if (token.length !in 32..8192 || token.any(Char::isWhitespace)) continue
-                    val group = PersonalMax.groupFromUrl(session.optString("url"))
-                    if (group == null || device.length !in 4..128 || device.any(Char::isWhitespace)) {
-                        status.text = "Вход выполнен. Теперь создайте групповой чат в MAX или откройте существующий."
-                        continue
+                    if (device.length !in 4..128 || device.any(Char::isWhitespace)) continue
+                    // 2.2.14: открытый чат — берём его; иначе OBS сам создаёт группу «OBS» для звонка.
+                    var group = PersonalMax.groupFromUrl(session.optString("url"))
+                    if (group == null && groupTried) continue
+                    if (group == null) {
+                        groupTried = true
+                        status.text = "Вход выполнен. Создаю группу «${PersonalMax.GROUP_TITLE}» для звонка…"
+                        group = runCatching { PersonalMax(applicationContext).createGroup(token, device) }
+                            .onFailure { status.text = "Не удалось создать группу (${it.message}). Создайте групповой чат в MAX сами или откройте существующий." }
+                            .getOrNull()
+                        if (group == null) continue
                     }
                     status.text = "Группа найдена — сохраняю…"
                     val account = JSONObject().put("transport", "web").put("group_id", group)
