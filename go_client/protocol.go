@@ -24,7 +24,7 @@ func deviceHintField() string {
 
 // RequestConfig запрашивает WireGuard конфиг через DTLS-соединение.
 func RequestConfig(conn net.Conn, localPort, deviceID, password string) (string, error) {
-	payload := fmt.Sprintf("GETCONF:%s|%s|%s", localPort, deviceID, password) + deviceHintField()
+	payload := fmt.Sprintf("GETCONF:%s|%s|%s", localPort, deviceID, password) + deviceHintField() + netField()
 	if _, err := conn.Write([]byte(payload)); err != nil {
 		return "", fmt.Errorf("отправка GETCONF: %w", err)
 	}
@@ -72,8 +72,9 @@ var connGeneration = time.Now().UnixMilli()
 // helloFields — поля после префикса AUTH:/GETCONF_RAW: в raw-режиме. Поколение —
 // именованным полем gen=: в сервере WDTT-панели третье поле занято под MTU.
 func helloFields(deviceID, password string, gen int64) string {
+	// net= (2.2.18) — только после gen=: третье поле у серверов WDTT-панели — MTU.
 	if gen > 0 {
-		return fmt.Sprintf("%s|%s|gen=%d", deviceID, password, gen)
+		return fmt.Sprintf("%s|%s|gen=%d", deviceID, password, gen) + netField()
 	}
 	return fmt.Sprintf("%s|%s", deviceID, password)
 }

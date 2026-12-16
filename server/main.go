@@ -41,6 +41,10 @@ func main() {
 	dnsFlag := flag.String("dns", "8.8.8.8", "DNS серверы для клиентов")
 	instance := flag.String("instance", "", "отдельная установка рядом с другим WDTT (obs): свои интерфейсы и подсети")
 	tcpSplitFlag := flag.Bool("tcp-split", true, "разрыв TCP: сервер сам принимает TCP клиентов (TPROXY, BBR до телефона); выключить и файлом <config-dir>/tcp_split_off")
+	// 2.2.18: консольные команды статистики (stats, stats-rules) — до разбора флагов сервера.
+	if len(os.Args) > 1 && (os.Args[1] == "stats" || os.Args[1] == "stats-rules") {
+		os.Exit(runStatsCLI(os.Args[1], os.Args[2:]))
+	}
 	flag.Parse()
 	applyInstance(*instance)
 	dns = *dnsFlag
@@ -132,6 +136,7 @@ func main() {
 
 	go statsLoop(ctx, *configDir)
 	startWarp(ctx, *configDir)
+	startTrafficStats(ctx, *configDir)
 	if *tcpSplitFlag && !tcpSplitDisabled(*configDir) {
 		startTCPSplit(ctx)
 		defer stopTCPSplit()
@@ -148,6 +153,7 @@ func main() {
 		mux.HandleFunc("/api/profile/status", handleAPIProfileStatus)
 		mux.HandleFunc("/api/profile/unbind", handleAPIProfileUnbind)
 		registerAppUpdateRoutes(mux)
+		registerTrafficStatsRoutes(mux)
 
 		log.Printf("[API] Запуск HTTP API на %s (TCP)...", *listen)
 		server := &http.Server{

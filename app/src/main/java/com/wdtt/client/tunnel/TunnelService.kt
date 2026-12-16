@@ -930,6 +930,7 @@ class TunnelService : Service() {
             // паузе (журнал vivo 12.12, 05:34). Ждём подтверждение не дольше 10 с,
             // дальше подключаемся, если сеть вообще есть.
             if (!awaitUsableNetwork()) return@launch
+            TunnelManager.reportNetType(this@TunnelService)
             recoveringFromNetworkLoss = false
             wasOnWifi = isUnderlyingWifiActive()
             performNetworkRecovery("сеть появилась")
@@ -953,6 +954,7 @@ class TunnelService : Service() {
             if (!TunnelManager.running.value || isTunnelPaused ||
                 System.currentTimeMillis() < wakeGraceUntilMs) return@launch
             if (!awaitUsableNetwork()) return@launch
+            TunnelManager.reportNetType(this@TunnelService)
             val events = networkChangeEvents
             networkChangeEvents = 0
             // Недавно уже перезапускали, и туннель после этого работает —

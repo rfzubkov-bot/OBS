@@ -119,6 +119,9 @@ fun AppRoot(settingsStore: SettingsStore) {
             }
         }
         }
+        // 2.2.18: «Статистика» — из плитки трафика и из настроек.
+        val statsOpen by com.wdtt.client.ui.home.TrafficStatsUi.open.collectAsState()
+        if (statsOpen) com.wdtt.client.ui.home.TrafficStatsSheet(onDismiss = { com.wdtt.client.ui.home.TrafficStatsUi.open.value = false })
         // New app version: a card on the home screen for every user.
         if (route == Routes.HOME) {
             com.wdtt.client.ui.home.UpdateBanner(modifier = Modifier.align(Alignment.TopCenter))

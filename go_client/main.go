@@ -189,6 +189,8 @@ func main() {
 				setWhitelistMode(false)
 			case line == "NET_CHANGE":
 				netChangeAt.Store(time.Now().UnixNano())
+			case strings.HasPrefix(line, "NET_TYPE "):
+				setNetType(strings.TrimPrefix(line, "NET_TYPE "))
 			case line == "IDLE_ON":
 				all, keep := int(idleAllWorkers.Load()), int(idleKeepWorkers.Load())
 				if all > keep && keep > 0 && idlePark.park() {
@@ -225,6 +227,7 @@ func main() {
 
 	deviceID := flag.String("device-id", "unknown", "уникальный ID устройства")
 	deviceName := flag.String("device-name", "", "модель устройства для владельца сервера")
+	netTypeFlag := flag.String("net-type", "", "тип сети телефона для статистики: cell, wifi, other")
 	connPassword := flag.String("password", "", "пароль подключения")
 	captchaMode := flag.String("captcha-mode", "auto", "режим обхода капчи (auto/wv/rjs)")
 	vkAuthMode := flag.String("vk-auth", "anonymous", "режим VK авторизации (account/anonymous)")
@@ -256,6 +259,7 @@ func main() {
 
 	flag.Parse()
 	deviceNameHint = *deviceName
+	setNetType(*netTypeFlag)
 	activeConnMode := strings.ToLower(strings.TrimSpace(*connMode))
 	if activeConnMode != "socks" && activeConnMode != "rawtun" {
 		activeConnMode = "vpn"
@@ -717,6 +721,7 @@ func startAPIProxy(ctx context.Context, disp *Dispatcher, ipStr, mtuStr, listen,
 	disp.AttachAPI(t)
 	var wg sync.WaitGroup
 	if api {
+		go netReporter(ctx, t.dial, dst) // 2.2.18: тип сети для статистики сервера
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

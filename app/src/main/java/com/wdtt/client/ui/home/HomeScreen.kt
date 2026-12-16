@@ -528,6 +528,8 @@ private fun TrafficTile(traffic: Traffic, accent: Color, modifier: Modifier) {
         modifier
             .clip(RoundedCornerShape(14.dp))
             .background(scheme.surfaceVariant)
+            // 2.2.18: нажатие — «Статистика» за месяц (Россия / зарубеж).
+            .clickable { TrafficStatsUi.open.value = true }
             .padding(vertical = 8.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),

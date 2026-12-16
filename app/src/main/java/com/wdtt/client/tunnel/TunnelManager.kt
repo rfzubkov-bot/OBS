@@ -679,6 +679,8 @@ object TunnelManager {
                             updateLog("proxy_key", "[СЕТЬ] Ключ ${info?.title ?: "прокси"}: ${info?.host ?: ""}:${info?.port ?: ""} (Xray)", 1, false)
                         } else {
                             cmd += listOf("-api-proxy", com.wdtt.client.lite.ProfileStatusClient.TUNNEL_PROXY, "-api-target", apiTarget)
+                            // 2.2.18: тип сети телефона для статистики мобильного трафика на сервере.
+                            com.wdtt.client.NetTypeProbe.current(appContext).takeIf { it.isNotEmpty() }?.let { cmd += listOf("-net-type", it) }
                             // Проверка и загрузка обновлений тоже через туннель (go_client/release_proxy.go).
                             cmd += listOf("-release-proxy", com.wdtt.client.lite.AppUpdate.TUNNEL_PROXY)
                             com.wdtt.client.lite.AppUpdate.tunnelReady = false
@@ -2562,6 +2564,12 @@ object TunnelManager {
     /** Одна строка-команда в stdin Go-процесса. false — процесса нет или запись не удалась. */
     /** Сеть меняется: Go откладывает новые креды после массового обрыва (перезапуск может их отменить). */
     fun noteNetworkChanging() { writeGoCommand("NET_CHANGE") }
+
+    /** 2.2.18: тип сети, по которой идёт туннель, — серверу для статистики мобильного трафика. */
+    fun reportNetType(context: android.content.Context) {
+        val t = com.wdtt.client.NetTypeProbe.current(context)
+        if (t.isNotEmpty()) writeGoCommand("NET_TYPE $t")
+    }
 
     /** Белые списки включили/сняли: Go выключает/включает прямой путь до сервера. */
     fun noteWhitelist(on: Boolean) { writeGoCommand(if (on) "WHITELIST_ON" else "WHITELIST_OFF") }

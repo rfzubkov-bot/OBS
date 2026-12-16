@@ -428,6 +428,16 @@ fun SettingsScreen() {
                 )
                 }
             }
+            item {
+                Box(Modifier.padding(horizontal = 16.dp)) {
+                ArdttButton(
+                    text = "Статистика трафика",
+                    variant = ArdttButtonVariant.Tonal,
+                    onClick = { TrafficStatsUi.open.value = true },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                }
+            }
         }
     }
     if (logsOpen) LogsSheet(onDismiss = { logsOpen = false })

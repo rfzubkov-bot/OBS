@@ -155,6 +155,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 			clientConn.Write([]byte("DENIED:wrong_password"))
 			return
 		}
+		noteHelloNet(deviceID, parts) // 2.2.18: тип сети для статистики
 
 		dbMutex.Lock()
 
@@ -256,6 +257,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 			clientConn.Write([]byte("DENIED:wrong_password"))
 			return
 		}
+		noteHelloNet(deviceID, parts) // 2.2.18: тип сети для статистики
 
 		dbMutex.Lock()
 		isMainPass := password != "" && password == db.MainPassword

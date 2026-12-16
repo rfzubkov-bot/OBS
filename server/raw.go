@@ -498,6 +498,8 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter) 
 		clientConn.Write([]byte("DENIED:wrong_password"))
 		return
 	}
+	// 2.2.18: тип сети телефона (net=cell|wifi|other) — для статистики мобильного трафика.
+	noteHelloNet(deviceID, parts)
 
 	var assignedIP string
 
