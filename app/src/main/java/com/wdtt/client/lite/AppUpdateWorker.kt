@@ -117,7 +117,7 @@ class AppUpdateWorker(context: Context, params: WorkerParameters) : CoroutineWor
 
     override suspend fun doWork(): Result {
         val ctx = applicationContext
-        val check = AppUpdate.check(ctx, "фоновая задача")
+        val check = AppUpdate.check(ctx, AppUpdate.SOURCE_BACKGROUND)
         if (check !is AppUpdate.Check.Available) return Result.success()
         val release = check.release
         if (!AppUpdate.canInstall(ctx)) {

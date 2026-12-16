@@ -1453,7 +1453,8 @@ class TunnelService : Service() {
         val state = NotificationFace.state(text, TunnelManager.isConnecting.value && !TunnelManager.running.value)
         val now = android.os.SystemClock.elapsedRealtime()
         lastShownText = text
-        if (!NotificationFace.shouldPost(lastPostedTitle, lastNotificationText, lastPostedState, lastPostedAtMs, title, text, state, now)) return
+        val screenOn = (getSystemService(POWER_SERVICE) as? PowerManager)?.isInteractive != false
+        if (!NotificationFace.shouldPost(lastPostedTitle, lastNotificationText, lastPostedState, lastPostedAtMs, title, text, state, now, screenOn)) return
         lastPostedTitle = title
         lastPostedState = state
         lastPostedAtMs = now

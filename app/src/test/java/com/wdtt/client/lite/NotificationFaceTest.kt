@@ -18,6 +18,13 @@ class NotificationFaceTest {
         assertEquals(State.CONNECTED, NotificationFace.state("↓ 1.2 МБ ↑ 300 КБ · 80 мс", connecting = false))
     }
 
+    @Test fun screenOffSkipsStatsOnly() {
+        val c = NotificationFace.State.CONNECTED
+        assertEquals(false, NotificationFace.shouldPost("t", "a", c, 0, "t", "b", c, 60_000, screenOn = false))
+        assertEquals(true, NotificationFace.shouldPost("t", "a", c, 0, "t2", "b", c, 60_000, screenOn = false))
+        assertEquals(true, NotificationFace.shouldPost("t", "a", c, 0, "t", "b", c, 60_000, screenOn = true))
+    }
+
     @Test fun titleShowsRouteSubTextShowsWhitelist() {
         assertEquals("Работают БС", NotificationFace.title(true, direct = false, via = "VK Teams"))
         assertEquals("Нет БС", NotificationFace.title(false, direct = true, via = "VK"))

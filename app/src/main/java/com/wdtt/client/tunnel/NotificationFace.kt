@@ -95,8 +95,11 @@ object NotificationFace {
     fun shouldPost(
         prevTitle: String?, prevText: String?, prevState: State?, prevAtMs: Long,
         title: String, text: String, state: State, nowMs: Long,
+        screenOn: Boolean = true,
     ): Boolean {
         if (title == prevTitle && text == prevText && state == prevState) return false
+        // 2.2.16: экран выключен — цифры трафика никто не видит, обновляем только смену состояния.
+        if (!screenOn && title == prevTitle && state == prevState) return false
         if (title != prevTitle || state != State.CONNECTED || prevState != State.CONNECTED) return true
         return nowMs - prevAtMs >= STATS_MIN_INTERVAL_MS
     }

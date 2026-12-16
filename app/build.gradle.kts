@@ -134,7 +134,10 @@ tasks.register<Exec>("buildNativeLibs") {
     group = "build"
     description = "Build Go client binaries for Android ABIs and copy them into app/src/main/jniLibs"
     workingDir = rootDir
-    commandLine("bash", rootDir.resolve("scripts/build-native-libs.sh").absolutePath)
+    // 2.2.16: на Windows «bash» в PATH — это WSL; берём bash из Git для Windows.
+    val gitBash = File("C:/Program Files/Git/bin/bash.exe")
+    val bash = if (System.getProperty("os.name").startsWith("Windows") && gitBash.exists()) gitBash.absolutePath else "bash"
+    commandLine(bash, rootDir.resolve("scripts/build-native-libs.sh").absolutePath)
     environment(
         "TARGET_ABIS",
         providers.gradleProperty("targetAbis").orNull?.replace(',', ' ')
@@ -156,8 +159,13 @@ tasks.register<Exec>("buildServerAsset") {
 }
 
 tasks.named("preBuild").configure {
-    val prebuilt = rootDir.resolve("app/src/main/jniLibs/arm64-v8a/libclient.so").exists()
-    if (!prebuilt) dependsOn("buildNativeLibs")
+    val lib = rootDir.resolve("app/src/main/jniLibs/arm64-v8a/libclient.so")
+    // 2.2.16: готовый libclient.so пересобирается, если код go_client новее него —
+    // иначе изменения туннеля (2.2.13) не попадали в APK.
+    val goNewer = lib.exists() && rootDir.resolve("go_client").walkTopDown()
+        .filter { it.isFile && (it.extension == "go" || it.name == "go.mod" || it.name == "go.sum") && !it.name.endsWith("_test.go") && "cmd" !in it.relativeTo(rootDir.resolve("go_client")).path.split(File.separatorChar) }
+        .any { it.lastModified() > lib.lastModified() }
+    if (!lib.exists() || goNewer) dependsOn("buildNativeLibs")
     dependsOn("buildServerAsset")
 }
 

@@ -42,7 +42,7 @@ case "$ABI" in
     ;;
 esac
 
-if [[ -n "$NDK_DIR" && ! -d "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64" ]]; then
+if [[ -n "$NDK_DIR" && ! -d "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64" && ! -d "$NDK_DIR/toolchains/llvm/prebuilt/windows-x86_64" ]]; then
   NDK_DIR=""
 fi
 
@@ -63,9 +63,12 @@ if [[ -z "$NDK_DIR" ]]; then
 fi
 
 HOST_TAG="linux-x86_64"
-CC="$NDK_DIR/toolchains/llvm/prebuilt/$HOST_TAG/bin/${CLANG_PREFIX}${API_LEVEL}-clang"
+CC_EXT=""
+# 2.2.16: сборка и на Windows (Git Bash) — NDK с windows-x86_64, компилятор .cmd.
+if [[ ! -d "$NDK_DIR/toolchains/llvm/prebuilt/$HOST_TAG" ]]; then HOST_TAG="windows-x86_64"; CC_EXT=".cmd"; fi
+CC="$NDK_DIR/toolchains/llvm/prebuilt/$HOST_TAG/bin/${CLANG_PREFIX}${API_LEVEL}-clang${CC_EXT}"
 
-if [[ ! -x "$CC" ]]; then
+if [[ ! -f "$CC" ]]; then
   echo "Compiler not found: $CC" >&2
   exit 1
 fi

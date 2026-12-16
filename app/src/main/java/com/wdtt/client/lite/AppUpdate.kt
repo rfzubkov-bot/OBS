@@ -90,6 +90,21 @@ object AppUpdate {
     internal fun reusable(lastMs: Long, nowMs: Long, force: Boolean): Boolean =
         !force && lastMs > 0 && nowMs - lastMs in 0 until CHECK_REUSE_MS
 
+    /** 2.2.16: фоновая задача проверяет не чаще раза в столько (время — на диске). */
+    internal const val BACKGROUND_GAP_MS = 6 * 3600_000L
+
+    /**
+     * 2.2.16: пропустить проверку по времени прошлой, сохранённому на диске. В 2.2.15 защита была
+     * только в памяти, а фоновая задача на vivo запускалась сотни раз в минуту — 1204 проверки за сутки.
+     */
+    internal fun skipByDisk(source: String, lastMs: Long, nowMs: Long, force: Boolean): Boolean {
+        if (force || lastMs <= 0 || nowMs < lastMs) return false
+        val gap = if (source == SOURCE_BACKGROUND) BACKGROUND_GAP_MS else CHECK_REUSE_MS
+        return nowMs - lastMs < gap
+    }
+    const val SOURCE_BACKGROUND = "фоновая задача"
+    private const val PREFS_CHECK = "obs_update_check"
+
     private fun recent(force: Boolean): Check? =
         lastCheck?.takeIf { reusable(lastCheckMs, System.currentTimeMillis(), force) }
 
@@ -131,12 +146,21 @@ object AppUpdate {
 
     suspend fun check(context: Context, source: String = "приложение", force: Boolean = false): Check {
         recent(force)?.let { return it }
+        val disk = context.applicationContext.getSharedPreferences(PREFS_CHECK, Context.MODE_PRIVATE)
+        if (skipByDisk(source, disk.getLong("last_ms", 0L), System.currentTimeMillis(), force)) {
+            return lastCheck ?: Check.UpToDate
+        }
         val startedWaiting = System.currentTimeMillis()
         return checkLock.withLock {
             // Someone else finished a check while this caller waited for the lock: use it.
             lastCheck?.takeIf { lastCheckMs >= startedWaiting }?.let { return@withLock it }
             recent(force)?.let { return@withLock it }
-            RawLog.add("[UPDATE] проверка обновлений: $source")
+            if (skipByDisk(source, disk.getLong("last_ms", 0L), System.currentTimeMillis(), force)) {
+                return@withLock lastCheck ?: Check.UpToDate
+            }
+            // Время — на диск до проверки: параллельные и повторные запуски её не повторят.
+            disk.edit().putLong("last_ms", System.currentTimeMillis()).commit()
+            RawLog.add("[UPDATE] проверка обновлений: $source (pid ${android.os.Process.myPid()})")
             val result = kotlinx.coroutines.withTimeoutOrNull(CHECK_TIMEOUT_MS) { checkNow(context) } ?: Check.Failed.also {
                 RawLog.add("[UPDATE] проверка не уложилась в ${CHECK_TIMEOUT_MS / 1000} с")
             }

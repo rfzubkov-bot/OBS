@@ -379,6 +379,7 @@ object TunnelManager {
         
         if (!isSwitching) {
             com.wdtt.client.lite.SessionSummary.begin()
+            lastStopReason = null
             clearLogs()
             resetTransportFallback()
             anonDisabledHandled = false
@@ -522,6 +523,8 @@ object TunnelManager {
                 // звонок на группу потоков — потоки считаются группами.
                 val accountMode = params.vkAuthMode.equals(SettingsStore.VK_AUTH_ACCOUNT, ignoreCase = true) || maxMode
                 val maxWorkers = when {
+                    // 2.2.16: MAX — группа из 9 потоков (в 2.2.15 было 4, как у аккаунта VK).
+                    maxMode -> SettingsStore.WORKERS_PER_VK_GROUP
                     accountMode -> SettingsStore.VK_ACCOUNT_MAX_WORKERS
                     // VK Teams создаёт свой звонок на каждые 2 группы потоков
                     // (go_client/creds_teams.go, teamsCallKey) и от числа хешей не зависит.
@@ -899,6 +902,8 @@ object TunnelManager {
     }
 
     private fun abortStart(isSwitching: Boolean, message: String) {
+        // 2.2.16: причина попадает в итог сессии («[ИТОГ] … · причина не указана» в журнале 14.12).
+        if (lastStopReason.isNullOrBlank()) lastStopReason = message
         if (isSwitching) {
             handleSwitchingStartFailed(message)
         } else {

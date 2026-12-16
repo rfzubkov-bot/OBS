@@ -214,6 +214,7 @@ func WorkerGroup(
 
 	for i, wid := range workerIDs {
 		wg.Add(1)
+		idx := i
 
 		workerDelay := time.Duration(i) * 75 * time.Millisecond
 		firstWave := i < firstWaveSize
@@ -235,6 +236,10 @@ func WorkerGroup(
 
 			for {
 				if ctx.Err() != nil {
+					return
+				}
+				// 2.2.16: экран выключен, трафик идёт напрямую — лишние потоки VK спят.
+				if !vkReserveWait(ctx, d, groupID, idx) {
 					return
 				}
 
@@ -285,9 +290,19 @@ func WorkerGroup(
 				credsMu.RUnlock()
 
 				sessStarted := time.Now()
-				configDelivered, sessErr := RunSession(ctx, tp, peer, d, localPort,
+				sctx, scancel, reserveCut := vkReserveSession(ctx, d, groupID, idx)
+				configDelivered, sessErr := RunSession(sctx, tp, peer, d, localPort,
 					getConf, cc, wid, &credsSnapshot, deviceID, password, stats, allocateTicker.C,
 					handshakeTimeoutFor(attempt))
+				scancel()
+				if reserveCut() && ctx.Err() == nil {
+					// Сессию закрыла экономия, а не ошибка: без счёта попыток.
+					if getConf && !configDelivered {
+						atomic.StoreInt32(&configRequestInFlight, 0)
+					}
+					attempt = 0
+					continue
+				}
 
 				quotaRetry := false
 				fastRetry := false
