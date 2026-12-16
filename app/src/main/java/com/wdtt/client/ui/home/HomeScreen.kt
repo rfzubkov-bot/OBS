@@ -234,6 +234,15 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
             ),
             ping = ping,
         )
+        // 2.2.19: трафик текущего профиля, Россия / зарубеж.
+        if (profile != null) {
+            Spacer(Modifier.height(12.dp))
+            ProfileTrafficPanel(
+                profileId = profileId,
+                running = state == TunnelUiState.On,
+                modifier = Modifier.widthIn(max = 460.dp),
+            )
+        }
 
         Spacer(Modifier.weight(1f))
         // The button is drawn 15% larger; the box reserves the larger size.

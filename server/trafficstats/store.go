@@ -45,7 +45,7 @@ func OpenStore(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema); err != nil {
+	if _, err := db.Exec(schema + periodsSchema); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -249,11 +249,17 @@ func (s *Store) AddBuckets(b map[BucketKey]Bytes, at time.Time) error {
 	if len(b) == 0 {
 		return nil
 	}
+	loc := s.location() // до транзакции: соединение с базой одно
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	// 2.2.19: тот же прирост — в текущий период ключа (сбрасывается вручную и 1-го
+	// числа). До помесячной таблицы: первый период забирает из неё уже посчитанное.
+	if err := addCounters(tx, b, at, loc); err != nil {
+		return err
+	}
 	st, err := tx.Prepare(`INSERT INTO traffic(config, month, method, category, bytes_in, bytes_out, updated) VALUES(?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(config, month, method, category) DO UPDATE SET
 			bytes_in = bytes_in + excluded.bytes_in, bytes_out = bytes_out + excluded.bytes_out, updated = excluded.updated`)

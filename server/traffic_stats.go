@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -357,13 +358,15 @@ func (d *trafficStatsDaemon) loop(ctx context.Context) {
 			d.applySwitches(s)
 		case <-monthTimer.C:
 			d.flush(time.Now())
-			log.Println("[СТАТИСТИКА] Месяц закрыт, начинается новый")
 			time.Sleep(2 * time.Second)
+			d.rollover(time.Now())
+			log.Println("[СТАТИСТИКА] Месяц закрыт, начинается новый")
 			monthTimer.Reset(time.Until(d.monthEdge()))
 		case now := <-tick.C:
 			d.reloadRulesIfChanged()
 			d.refreshClients()
 			d.flush(now)
+			d.rollover(now) // сервер мог быть выключен в полночь
 			d.domains.Prune()
 			if now.Sub(d.labelsAt) > 10*time.Minute {
 				d.labelsAt = now
@@ -377,6 +380,17 @@ func (d *trafficStatsDaemon) loop(ctx context.Context) {
 					d.acct.FlowCount(), dn, sni, d.lostEvents.Load())
 			}
 		}
+	}
+}
+
+// rollover — автосброс периодов 1-го числа (если включён).
+func (d *trafficStatsDaemon) rollover(now time.Time) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if n, err := d.store.Rollover(now); err != nil {
+		log.Printf("[СТАТИСТИКА] Автосброс: %v", err)
+	} else if n > 0 {
+		log.Printf("[СТАТИСТИКА] Автосброс 1-го числа: новый период у %d ключей", n)
 	}
 }
 
@@ -637,6 +651,87 @@ func registerTrafficStatsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/stats/me", handleStatsMe)
 	mux.HandleFunc("/stats/all", handleStatsAll)
 	mux.HandleFunc("/session/network", handleSessionNetwork)
+	mux.HandleFunc("/stats/reset", handleStatsReset)
+	mux.HandleFunc("/stats/settings", handleStatsSettings)
+}
+
+// statsAdmin — изнутри туннеля и с токеном admin API.
+func statsAdmin(w http.ResponseWriter, r *http.Request) (*trafficStatsDaemon, bool) {
+	d := trafficStats.Load()
+	if d == nil {
+		statsJSON(w, http.StatusNotFound, map[string]string{"error": "stats_off"})
+		return nil, false
+	}
+	if _, ok := tunnelRemote(r, d); !ok {
+		statsJSON(w, http.StatusForbidden, map[string]string{"error": "tunnel_only"})
+		return nil, false
+	}
+	if !adminAuthorized(r) {
+		statsJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return nil, false
+	}
+	return d, true
+}
+
+func periodView(p ts.ConfigPeriod, label string, primary string) map[string]any {
+	methods := map[string]any{}
+	for _, m := range ts.Methods {
+		methods[m.String()] = splitView("", m.String(), p.Methods[m], p.Updated)
+	}
+	return map[string]any{"id": p.Config, "label": label, "start": p.Start, "end": p.End,
+		"reason": p.Reason, "methods": methods, "updated": p.Updated}
+}
+
+// POST /stats/reset (config=<id> или all=1) — новый период; прошлый уходит в архив.
+func handleStatsReset(w http.ResponseWriter, r *http.Request) {
+	d, ok := statsAdmin(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		statsJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method"})
+		return
+	}
+	config := strings.TrimSpace(r.FormValue("config"))
+	if config == "" && r.FormValue("all") != "1" {
+		statsJSON(w, http.StatusBadRequest, map[string]string{"error": "config_or_all"})
+		return
+	}
+	now := time.Now()
+	d.flush(now) // накопленное до сброса — в старый период
+	d.mu.Lock()
+	n, err := d.store.Reset(config, now, ts.ResetManual)
+	d.mu.Unlock()
+	if err != nil {
+		statsJSON(w, http.StatusInternalServerError, map[string]string{"error": "db"})
+		return
+	}
+	who := "у всех ключей"
+	if config != "" {
+		who = "у ключа " + config
+	}
+	log.Printf("[СТАТИСТИКА] Сброс вручную %s (%d)", who, n)
+	statsJSON(w, http.StatusOK, map[string]any{"ok": true, "reset": n, "at": now.Unix()})
+}
+
+// POST /stats/settings (auto_reset=0|1) — автосброс 1-го числа для всех ключей.
+func handleStatsSettings(w http.ResponseWriter, r *http.Request) {
+	d, ok := statsAdmin(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		statsJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method"})
+		return
+	}
+	if v := r.FormValue("auto_reset"); v == "0" || v == "1" {
+		if err := d.store.SetAutoReset(v == "1"); err != nil {
+			statsJSON(w, http.StatusInternalServerError, map[string]string{"error": "db"})
+			return
+		}
+		log.Printf("[СТАТИСТИКА] Автосброс 1-го числа: %v", map[string]string{"0": "выключен", "1": "включён"}[v])
+	}
+	statsJSON(w, http.StatusOK, map[string]any{"ok": true, "auto_reset": d.store.AutoReset()})
 }
 
 // GET /stats/me[?month=YYYY-MM] — своя статистика по основному способу. Ключ
@@ -665,16 +760,33 @@ func handleStatsMe(w http.ResponseWriter, r *http.Request) {
 	if !monthRe.MatchString(month) {
 		month = ts.MonthKey(time.Now(), rules.Loc)
 	}
-	one, err := d.store.ConfigOne(c.Config, month)
-	if err != nil {
-		statsJSON(w, http.StatusInternalServerError, map[string]string{"error": "db"})
-		return
+	// 2.2.19: без ?month= — текущий период ключа (сбрасывается вручную и 1-го числа).
+	var split ts.Split
+	var updated, start int64
+	if r.URL.Query().Get("month") != "" {
+		one, err := d.store.ConfigOne(c.Config, month)
+		if err != nil {
+			statsJSON(w, http.StatusInternalServerError, map[string]string{"error": "db"})
+			return
+		}
+		split, updated = one.Methods[rules.Primary], one.Updated
+	} else {
+		p, err := d.store.CurrentPeriod(c.Config)
+		if err != nil {
+			statsJSON(w, http.StatusInternalServerError, map[string]string{"error": "db"})
+			return
+		}
+		split, updated, start = p.Methods[rules.Primary], p.Updated, p.Start
+		if start == 0 {
+			start = ts.MonthStart(time.Now(), rules.Loc).Unix()
+		}
 	}
-	updated := one.Updated
 	if updated == 0 {
 		updated = d.updated.Load()
 	}
-	v := splitView(month, rules.Primary.String(), one.Methods[rules.Primary], updated)
+	v := splitView(month, rules.Primary.String(), split, updated)
+	v["period_start"] = start
+	v["auto_reset"] = d.store.AutoReset()
 	v["network"] = d.acct.NetTypeOf(c.Device).String()
 	v["timezone"] = rules.Loc.String()
 	statsJSON(w, http.StatusOK, v)
@@ -699,7 +811,8 @@ func handleStatsAll(w http.ResponseWriter, r *http.Request) {
 	rules := d.acct.Rules()
 	month := r.URL.Query().Get("month")
 	if !monthRe.MatchString(month) {
-		month = ts.MonthKey(time.Now(), rules.Loc)
+		writeStatsPeriods(w, d, rules)
+		return
 	}
 	list, err := d.store.Month(month)
 	if err != nil {
@@ -753,4 +866,49 @@ func handleSessionNetwork(w http.ResponseWriter, r *http.Request) {
 	}
 	noteDeviceNet(c.Device, ts.ParseNetType(r.FormValue("net")))
 	statsJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// Текущие периоды всех ключей (и ключей без трафика) и архив закрытых периодов.
+func writeStatsPeriods(w http.ResponseWriter, d *trafficStatsDaemon, rules *ts.Rules) {
+	cur, err := d.store.CurrentPeriods()
+	if err != nil {
+		statsJSON(w, http.StatusInternalServerError, map[string]string{"error": "db"})
+		return
+	}
+	hist, _ := d.store.History("", 120)
+	labels := configLabels()
+	label := func(id, stored string) string {
+		if l := labels[id]; l != "" {
+			return l
+		}
+		if stored != "" {
+			return stored
+		}
+		return "Ключ " + id[:min(6, len(id))]
+	}
+	seen := map[string]bool{}
+	configs := make([]map[string]any, 0, len(cur)+len(labels))
+	for _, p := range cur {
+		seen[p.Config] = true
+		configs = append(configs, periodView(p, label(p.Config, p.Label), rules.Primary.String()))
+	}
+	monthStart := ts.MonthStart(time.Now(), rules.Loc).Unix()
+	for id := range labels {
+		if !seen[id] {
+			configs = append(configs, periodView(ts.ConfigPeriod{Config: id, Start: monthStart}, label(id, ""), rules.Primary.String()))
+		}
+	}
+	sort.SliceStable(configs, func(i, j int) bool {
+		return strings.ToLower(configs[i]["label"].(string)) < strings.ToLower(configs[j]["label"].(string))
+	})
+	history := make([]map[string]any, 0, len(hist))
+	for _, p := range hist {
+		history = append(history, periodView(p, label(p.Config, p.Label), rules.Primary.String()))
+	}
+	months, _ := d.store.Months()
+	statsJSON(w, http.StatusOK, map[string]any{
+		"view": "periods", "month": ts.MonthKey(time.Now(), rules.Loc), "months": months,
+		"primary": rules.Primary.String(), "timezone": rules.Loc.String(), "auto_reset": d.store.AutoReset(),
+		"updated": d.updated.Load(), "configs": configs, "history": history,
+	})
 }

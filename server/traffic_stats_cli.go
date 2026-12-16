@@ -18,8 +18,12 @@ import (
 
 // Консоль владельца (2.2.18):
 //
-//	wdtt-server stats [YYYY-MM]          таблица по всем ключам, все способы
+//	wdtt-server stats                    текущие периоды всех ключей, все способы
+//	wdtt-server stats YYYY-MM            календарный месяц (не зависит от сбросов)
 //	wdtt-server stats months             месяцы в архиве
+//	wdtt-server stats history            закрытые периоды
+//	wdtt-server stats reset <ключ>|all   сбросить вручную (новый период, старый — в архив)
+//	wdtt-server stats-rules auto-reset on|off   автосброс 1-го числа для всех
 //	wdtt-server stats-rules show         основной способ, пояс, диапазоны, списки
 //	wdtt-server stats-rules mode ip|domain|combined
 //	wdtt-server stats-rules tz Europe/Moscow
@@ -79,26 +83,71 @@ func statsTable(store *ts.Store, args []string) int {
 		}
 		return 0
 	}
-	month := ts.MonthKey(time.Now(), rules.Loc)
-	if len(args) > 0 {
+	if len(args) > 0 && args[0] == "reset" {
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "stats reset <ключ>|all")
+			return 2
+		}
+		target := args[1]
+		if target == "all" {
+			target = ""
+		}
+		n, err := store.Reset(target, time.Now(), ts.ResetManual)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		fmt.Printf("Новый период начат у %d ключей. Прошлый — в архиве (stats history).\n", n)
+		return 0
+	}
+	var list []ts.ConfigMonth
+	var title string
+	switch {
+	case len(args) == 0:
+		cur, err := store.CurrentPeriods()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		for _, p := range cur {
+			list = append(list, ts.ConfigMonth{Config: p.Config, Label: p.Label + " с " + time.Unix(p.Start, 0).In(rules.Loc).Format("02.01 15:04"), Methods: p.Methods, Updated: p.Updated})
+		}
+		auto := "выключен"
+		if store.AutoReset() {
+			auto = "1-го числа"
+		}
+		title = "текущие периоды, автосброс " + auto
+	case args[0] == "history":
+		hist, err := store.History("", 100)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		for _, p := range hist {
+			list = append(list, ts.ConfigMonth{Config: p.Config, Label: fmt.Sprintf("%s %s–%s", p.Label,
+				time.Unix(p.Start, 0).In(rules.Loc).Format("02.01.06"), time.Unix(p.End, 0).In(rules.Loc).Format("02.01.06 15:04")),
+				Methods: p.Methods, Updated: p.Updated})
+		}
+		title = "закрытые периоды"
+	default:
 		if !monthRe.MatchString(args[0]) {
 			fmt.Fprintln(os.Stderr, "Месяц в виде ГГГГ-ММ, например 2026-12")
 			return 2
 		}
-		month = args[0]
+		var err error
+		if list, err = store.Month(args[0]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		title = "календарный месяц " + args[0]
 	}
-	list, err := store.Month(month)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	fmt.Printf("Мобильный интернет через VPN, %s (пояс %s). Основной способ: %s.\n\n", month, rules.Loc, rules.Primary)
+	fmt.Printf("Мобильный интернет через VPN: %s (пояс %s). Основной способ: %s.\n\n", title, rules.Loc, rules.Primary)
 	if len(list) == 0 {
-		fmt.Println("Данных за этот месяц нет.")
+		fmt.Println("Данных нет.")
 		return 0
 	}
 	w := tabwriter.NewWriter(os.Stdout, 2, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "Ключ\tСпособ\tВсего\tРоссия\t\tЗарубеж\t\tОбновлено\t")
+	fmt.Fprintln(w, "Ключ\tСпособ\tВсего\tРоссия\t\t↓\t↑\tЗарубеж\t\t↓\t↑\tОбновлено\t")
 	for _, cm := range list {
 		name := cm.Label
 		if name == "" {
@@ -117,12 +166,13 @@ func statsTable(store *ts.Store, args []string) int {
 			if m == rules.Primary {
 				mark = " *"
 			}
-			fmt.Fprintf(w, "%s\t%s%s\t%s\t%s\t%s\t%s\t%s\t%s\t\n", label, m, mark, gb(s.Total()),
-				gb(s.Russia()), pct(s.Russia(), s.Total()), gb(s.Foreign()), pct(s.Foreign(), s.Total()), upd)
+			fmt.Fprintf(w, "%s\t%s%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t\n", label, m, mark, gb(s.Total()),
+				gb(s.Russia()), pct(s.Russia(), s.Total()), gb(s.RussiaIn), gb(s.RussiaOut),
+				gb(s.Foreign()), pct(s.Foreign(), s.Total()), gb(s.ForeignIn), gb(s.ForeignOut), upd)
 		}
 	}
 	w.Flush()
-	fmt.Println("\n* — основной способ (его видят клиенты в приложении).")
+	fmt.Println("\n* — основной способ (его видят клиенты в приложении). ↓ — скачано клиентом, ↑ — отдано.")
 	return 0
 }
 
@@ -158,6 +208,11 @@ func statsRules(store *ts.Store, args []string) int {
 		fmt.Printf("Российские домены (%d): %s\n", len(ru), strings.Join(ru, ", "))
 		fmt.Printf("Зарубежные домены (%d): %s\n", len(foreign), strings.Join(foreign, ", "))
 		fmt.Println("Зоны .ru, .su, .рф — Россия без списка; иные зоны — зарубеж.")
+		if store.AutoReset() {
+			fmt.Println("Автосброс: 1-го числа в 00:00 у всех ключей.")
+		} else {
+			fmt.Println("Автосброс: выключен (только вручную: stats reset).")
+		}
 		return 0
 	case "mode":
 		if len(args) < 2 {
@@ -201,6 +256,12 @@ func statsRules(store *ts.Store, args []string) int {
 			}
 		}
 		return done(nil)
+	case "auto-reset":
+		if len(args) < 2 || (args[1] != "on" && args[1] != "off") {
+			fmt.Fprintln(os.Stderr, "auto-reset on|off")
+			return 2
+		}
+		return done(store.SetAutoReset(args[1] == "on"))
 	case "update-ripe":
 		n, err := updateRussianNets(context.Background(), store)
 		if err != nil {
@@ -209,6 +270,6 @@ func statsRules(store *ts.Store, args []string) int {
 		fmt.Printf("Диапазонов РФ: %d\n", n)
 		return done(nil)
 	}
-	fmt.Fprintln(os.Stderr, "Команды: show, mode, tz, add-ru, add-foreign, del, update-ripe")
+	fmt.Fprintln(os.Stderr, "Команды: show, mode, tz, add-ru, add-foreign, del, auto-reset, update-ripe")
 	return 2
 }
