@@ -62,7 +62,11 @@ object VkAccountHealth {
         }
         when (state) {
             State.OK -> ok()
-            State.BROKEN -> broken("VK просит войти заново")
+            // 2.2.17: страница VK с куками телефона — ненадёжный признак: VK отправляет на вход
+            // запрос с чужого IP или с куками vk.ru для vk.com, хотя туннель тем же входом работает
+            // (журнал 15.12: 8 раз «слетел», через минуту «действует»). «Слетел» — только по ошибке входа
+            // в звонок у туннеля (TunnelManager.handleVkAuthRequired) или когда сессии нет вовсе.
+            State.BROKEN -> _health.value = _health.value.copy(note = "VK не подтвердил вход со страницы — проверится при подключении")
             State.UNKNOWN -> _health.value = _health.value.copy(note = "VK не ответил — проверьте позже")
         }
         return _health.value

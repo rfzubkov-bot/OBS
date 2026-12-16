@@ -68,13 +68,17 @@ object AppUpdate {
 
     @Volatile private var lastAutoCheckMs = 0L
 
-    /** Background check for the gear dot: at most once per 6 hours per app run. */
+    /**
+     * 2.2.17: обновления проверяются только при открытии приложения (и кнопкой «Проверить»):
+     * фоновая задача отключена. Повтор чаще раза в 10 минут не идёт в сеть (время — на диске).
+     */
     suspend fun checkIfDue(context: Context) {
-        val now = System.currentTimeMillis()
-        if (now - lastAutoCheckMs < 6 * 3600_000L) return
-        lastAutoCheckMs = now
-        check(context, "запуск")
+        lastAutoCheckMs = System.currentTimeMillis()
+        check(context, "открытие приложения")
     }
+
+    /** Последний результат проверки без запроса в сеть (экран настроек). */
+    fun lastResult(): Check? = lastCheck
 
     /**
      * 2.2.12 sometimes ran hundreds of overlapping checks for minutes (phones heated up, GitHub answered 403):

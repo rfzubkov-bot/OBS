@@ -40,13 +40,13 @@ class AppUpdateWorker(context: Context, params: WorkerParameters) : CoroutineWor
         const val NOTIFICATION_ID = 7301
         private const val PREFS = "obs_update"
 
+        /**
+         * 2.2.17: фоновая проверка обновлений выключена — только при открытии приложения.
+         * Задача прошлых версий снимается (на vivo она запускалась сотни раз в минуту).
+         */
         fun schedule(context: Context) {
-            val request = PeriodicWorkRequestBuilder<AppUpdateWorker>(6, TimeUnit.HOURS)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .build()
             try {
-                WorkManager.getInstance(context)
-                    .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+                WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
             } catch (_: IllegalStateException) {
                 // WorkManager is not initialized (JVM tests).
             }

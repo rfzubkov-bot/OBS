@@ -376,6 +376,8 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
                 scope.launch {
                     store.applyProfile(context, p.id)
                     detailsId = null
+                    // 2.2.17: VPN включён — сразу на выбранный профиль.
+                    com.wdtt.client.TunnelControl.applyNow(context, "Профиль: ${p.name}")
                 }
             },
             onDelete = { detailsId = null; deleting = p },

@@ -54,6 +54,7 @@ import com.wdtt.client.ui.components.control.ArdttButtonVariant
 import com.wdtt.client.ui.components.control.ArdttChoice
 import com.wdtt.client.ui.components.control.ArdttChoiceChip
 import com.wdtt.client.ui.components.control.ArdttChoiceChipRow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -289,6 +290,14 @@ fun SettingsScreen() {
             }
             item {
                 Box(Modifier.padding(horizontal = 16.dp)) {
+                    Section("Аккаунт MAX") {
+                        Hint("Запасной канал, если VK закроет звонки. Войдите в свой аккаунт MAX — OBS сам создаст группу «OBS», войдёт в звонок и вернёт вас сюда. Данные входа хранятся зашифрованными только на телефоне.")
+                        MaxAccountControls()
+                    }
+                }
+            }
+            item {
+                Box(Modifier.padding(horizontal = 16.dp)) {
                 Section("Подписка") {
                     SwitchLine("Предупреждать об окончании", warnEnabled) { scope.launch { lite.saveWarnEnabled(it) } }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -447,7 +456,8 @@ private fun UpdateSection(admin: Boolean = false) {
             checking = false
         }
     }
-    LaunchedEffect(Unit) { runCheck(force = false) }
+    // 2.2.17: экран настроек в сеть не ходит — показывает итог проверки при открытии приложения.
+    LaunchedEffect(Unit) { check = AppUpdate.lastResult() }
 
     // Coming back from the permission screen: continue only if it was granted.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -595,6 +605,7 @@ private fun ConnectionSection(settings: SettingsStore) {
     val dns by settings.vpnDns.collectAsStateWithLifecycle("server")
     val dnsCustom by settings.vpnDnsCustom.collectAsStateWithLifecycle("")
     val running by com.wdtt.client.TunnelManager.running.collectAsStateWithLifecycle()
+    val ctxApply = androidx.compose.ui.platform.LocalContext.current
     Section("Соединение") {
         Text("Транспорт", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
         ArdttChoiceChipRow(
@@ -604,7 +615,7 @@ private fun ConnectionSection(settings: SettingsStore) {
                 ArdttChoice(SettingsStore.TURN_TRANSPORT_MIXED, "TCP+UDP"),
             ),
             selected = SettingsStore.normalizeTurnTransport(transport),
-            onSelect = { scope.launch { settings.saveTurnTransport(it) } },
+            onSelect = { scope.launch { settings.saveTurnTransport(it); com.wdtt.client.TunnelControl.applyNow(ctxApply, "Транспорт: $it") } },
         )
         Hint(
             "TCP — мобильный интернет, публичный Wi-Fi и сети, где режут UDP. Подключается почти везде, стабильнее.\n" +
@@ -632,49 +643,11 @@ private fun ConnectionSection(settings: SettingsStore) {
                 maxMode -> SettingsStore.VK_AUTH_MAX
                 else -> SettingsStore.VK_AUTH_ACCOUNT
             },
-            onSelect = { scope.launch { settings.saveVkAuthMode(it) } },
+            onSelect = { scope.launch { settings.saveVkAuthMode(it); com.wdtt.client.TunnelControl.applyNow(ctx, "Канал входа: ${com.wdtt.client.lite.ChannelFallback.name(it)}") } },
         )
         if (maxMode) {
             // 2.2.13: звонки MAX по аккаунту MAX — запасной путь, если VK закроет звонки.
-            val personalMax = remember { com.wdtt.client.max.PersonalMax(ctx) }
-            var maxBound by remember { mutableStateOf(personalMax.bound()) }
-            var maxBusy by remember { mutableStateOf(false) }
-            var maxNote by remember { mutableStateOf<String?>(null) }
-            com.wdtt.client.ui.components.control.ArdttButton(
-                text = if (maxBound) "Отвязать MAX" else "Войти в MAX",
-                variant = if (maxBound) com.wdtt.client.ui.components.control.ArdttButtonVariant.Outlined
-                    else com.wdtt.client.ui.components.control.ArdttButtonVariant.Primary,
-                busy = maxBusy,
-                enabled = !maxBusy,
-                onClick = {
-                    if (maxBound) {
-                        personalMax.unbind(); maxBound = false; maxNote = null
-                        return@ArdttButton
-                    }
-                    scope.launch {
-                        maxBusy = true
-                        val r = com.wdtt.client.max.MaxLoginActivity.login((ctx as? android.app.Activity) ?: ctx)
-                        maxBound = personalMax.bound()
-                        if (r.isSuccess && maxBound) {
-                            // 2.2.15: сразу войти в звонок MAX (создать и получить TURN), как вход в звонок VK.
-                            maxNote = "MAX привязан. Вхожу в звонок…"
-                            maxNote = runCatching { personalMax.credentials() }.fold(
-                                onSuccess = {
-                                    if (com.wdtt.client.TunnelManager.running.value) com.wdtt.client.TunnelControl.restart(ctx)
-                                    "Звонок MAX готов: TURN получен (серверов ${it.urls.size})." +
-                                        if (com.wdtt.client.TunnelManager.running.value) " Переподключаюсь через MAX." else " Подключайтесь."
-                                },
-                                onFailure = { "MAX привязан, но войти в звонок не удалось: ${it.message}" },
-                            )
-                        } else {
-                            maxNote = r.exceptionOrNull()?.message ?: "Вход в MAX не завершён"
-                        }
-                        maxBusy = false
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            maxNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            MaxAccountControls()
         } else if (!vkSignedIn) {
             com.wdtt.client.ui.components.control.ArdttButton(
                 text = "Войти в VK",
@@ -765,7 +738,7 @@ private fun ConnectionSection(settings: SettingsStore) {
                 ArdttChoice("video", "Видеозвонок"),
             ),
             selected = SettingsStore.normalizeObfsMode(obfs),
-            onSelect = { scope.launch { settings.saveObfsMode(it) } },
+            onSelect = { scope.launch { settings.saveObfsMode(it); com.wdtt.client.TunnelControl.applyNow(ctxApply, "Маскировка: $it") } },
         )
         Hint(
             when (SettingsStore.normalizeObfsMode(obfs)) {
@@ -783,7 +756,7 @@ private fun ConnectionSection(settings: SettingsStore) {
             ArdttChoiceChipRow(
                 choices = row,
                 selected = dns,
-                onSelect = { scope.launch { settings.saveVpnDns(it) } },
+                onSelect = { scope.launch { settings.saveVpnDns(it); if (it != "custom") com.wdtt.client.TunnelControl.applyNow(ctxApply, "DNS: $it") } },
             )
         }
         if (dns == "custom") {
@@ -806,8 +779,57 @@ private fun ConnectionSection(settings: SettingsStore) {
                 dns == "server" -> "Сейчас: DNS, который выдаёт сервер."
                 dns == "custom" && servers.isEmpty() -> "Введите IPv4-адреса через запятую. Пока адресов нет, используется DNS сервера."
                 else -> "Сейчас: ${servers.joinToString(", ")}, запросы идут через VPN."
-            } + if (running) " Применится после переподключения." else ""
+            } + if (running && dns == "custom") " Свои адреса применятся после переподключения." else ""
         )
         Hint(SettingsStore.dnsGuide("От сервера — ничего настраивать не нужно, подходит большинству"))
     }
+}
+
+/** Вход в MAX и звонок MAX (2.2.17): в «Аккаунт MAX» и в «Канал входа» при выборе MAX. */
+@Composable
+private fun MaxAccountControls() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val personalMax = remember { com.wdtt.client.max.PersonalMax(ctx) }
+    var maxBound by remember { mutableStateOf(personalMax.bound()) }
+    var maxBusy by remember { mutableStateOf(false) }
+    var maxNote by remember { mutableStateOf<String?>(null) }
+    com.wdtt.client.ui.components.control.ArdttButton(
+        text = if (maxBound) "Отвязать MAX" else "Войти в MAX",
+        variant = if (maxBound) com.wdtt.client.ui.components.control.ArdttButtonVariant.Outlined
+            else com.wdtt.client.ui.components.control.ArdttButtonVariant.Primary,
+        busy = maxBusy,
+        enabled = !maxBusy,
+        onClick = {
+            if (maxBound) {
+                personalMax.unbind(); maxBound = false; maxNote = null
+                return@ArdttButton
+            }
+            scope.launch {
+                maxBusy = true
+                val r = com.wdtt.client.max.MaxLoginActivity.login((ctx as? android.app.Activity) ?: ctx)
+                maxBound = personalMax.bound()
+                if (r.isSuccess && maxBound) {
+                    // 2.2.15: сразу войти в звонок MAX (создать и получить TURN), как вход в звонок VK.
+                    maxNote = "MAX привязан. Вхожу в звонок…"
+                    maxNote = runCatching { personalMax.credentials() }.fold(
+                        onSuccess = {
+                            // Канал MAX и туннель включён — сразу через новый звонок.
+                            val maxChannel = com.wdtt.client.SettingsStore(ctx).vkAuthMode.first().equals(com.wdtt.client.SettingsStore.VK_AUTH_MAX, true)
+                            val reconnect = maxChannel && com.wdtt.client.TunnelManager.running.value
+                            if (reconnect) com.wdtt.client.TunnelControl.restart(ctx)
+                            "Звонок MAX готов: OBS вошёл в звонок (серверов ${it.urls.size})." +
+                                if (reconnect) " Переподключаюсь через MAX." else ""
+                        },
+                        onFailure = { "MAX привязан, но войти в звонок не удалось: ${it.message}" },
+                    )
+                } else {
+                    maxNote = r.exceptionOrNull()?.message ?: "Вход в MAX не завершён"
+                }
+                maxBusy = false
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    (maxNote ?: if (maxBound) "MAX привязан: группа для звонка есть." else null)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }

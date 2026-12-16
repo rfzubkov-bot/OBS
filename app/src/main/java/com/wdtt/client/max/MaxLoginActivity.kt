@@ -86,6 +86,7 @@ class MaxLoginActivity : ComponentActivity() {
                         groupTried = true
                         status.text = "Вход выполнен. Создаю группу «${PersonalMax.GROUP_TITLE}» для звонка…"
                         group = runCatching { PersonalMax(applicationContext).createGroup(token, device) }
+                            .onFailure { com.wdtt.client.lite.RawLog.add("[MAX] Группу для звонка создать не удалось: ${it.message}") }
                             .onFailure { status.text = "Не удалось создать группу (${it.message}). Создайте групповой чат в MAX сами или откройте существующий." }
                             .getOrNull()
                         if (group == null) continue
@@ -120,7 +121,10 @@ class MaxLoginActivity : ComponentActivity() {
             val deferred = CompletableDeferred<Result<Unit>>()
             pendingLogin.getAndSet(deferred)?.cancel()
             try {
-                context.startActivity(Intent(context, MaxLoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                // 2.2.17: из экрана настроек — в той же задаче, чтобы после входа вернуться в настройки.
+                val intent = Intent(context, MaxLoginActivity::class.java)
+                if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
                 withTimeout(TIMEOUT_MS) { deferred.await() }
             } catch (t: Throwable) {
                 Result.failure(t)

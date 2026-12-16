@@ -81,6 +81,16 @@ object TunnelControl {
         }
     }
 
+    /**
+     * 2.2.17: настройка сменилась (канал, профиль, транспорт, DNS, маскировка) — если туннель
+     * работает или подключается, сразу переподключиться с ней, а не ждать следующего подключения.
+     */
+    fun applyNow(context: Context, what: String) {
+        if (!TunnelManager.running.value && !TunnelManager.isConnecting.value) return
+        com.wdtt.client.lite.RawLog.add("[КЛИЕНТ] $what — применяю сразу, переподключаюсь")
+        restart(context)
+    }
+
     /** Called by the service when the profile cannot connect. */
     internal fun reportProblem(appContext: Context, problem: TunnelActions.Problem) {
         Toast.makeText(appContext, TunnelActions.problemText(problem), Toast.LENGTH_LONG).show()

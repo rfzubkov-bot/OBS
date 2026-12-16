@@ -1393,7 +1393,12 @@ class TunnelService : Service() {
             .setContentText(NotificationFace.stateWords(state))
             .build()
         return NotificationCompat.Builder(this, TUNNEL_NOTIFICATION_CHANNEL_ID)
-            .setContentTitle(title)
+            .setContentTitle(
+                // 2.2.17: «Работают белые списки» — оранжевым.
+                if (title.startsWith(NotificationFace.WL_ON)) android.text.SpannableString(title).apply {
+                    setSpan(android.text.style.ForegroundColorSpan(NotificationFace.WL_ON_COLOR), 0, NotificationFace.WL_ON.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                } else title
+            )
             .setSmallIcon(stateIcon(state))
             .setPublicVersion(public)
             .apply {

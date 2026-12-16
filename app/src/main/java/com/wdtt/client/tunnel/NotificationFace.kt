@@ -68,10 +68,15 @@ object NotificationFace {
      * 2.2.15: первая строка (заголовок) — белые списки: «Работают БС» / «Нет БС»
      * (строка над заголовком на части прошивок не видна). Пока не проверяли — путь трафика.
      */
+    const val WL_ON = "Работают белые списки"
+    const val WL_OFF = "Нет белых списков"
+    /** 2.2.17: оранжевый для «Работают белые списки». */
+    const val WL_ON_COLOR = 0xFFFF8C00.toInt()
+
     fun title(whitelist: Boolean?, direct: Boolean, via: String, winter: Boolean = false): String {
         val head = when (whitelist) {
-            true -> "Работают БС"
-            false -> "Нет БС"
+            true -> WL_ON
+            false -> WL_OFF
             null -> route(whitelist, direct, via)
         }
         return if (winter) "$head ❄" else head

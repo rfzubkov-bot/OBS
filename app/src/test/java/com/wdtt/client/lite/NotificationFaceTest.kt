@@ -26,8 +26,8 @@ class NotificationFaceTest {
     }
 
     @Test fun titleShowsRouteSubTextShowsWhitelist() {
-        assertEquals("Работают БС", NotificationFace.title(true, direct = false, via = "VK Teams"))
-        assertEquals("Нет БС", NotificationFace.title(false, direct = true, via = "VK"))
+        assertEquals("Работают белые списки", NotificationFace.title(true, direct = false, via = "VK Teams"))
+        assertEquals("Нет белых списков", NotificationFace.title(false, direct = true, via = "VK"))
         assertEquals("Через VK Teams ❄", NotificationFace.title(null, direct = false, via = "VK Teams", winter = true))
         // При белых списках прямой путь закрыт — даже если флаг ещё не сброшен.
         assertEquals("Через MAX · Пинг: 1 мс", NotificationFace.text(true, direct = true, via = "MAX", body = "Пинг: 1 мс"))
