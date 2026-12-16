@@ -2302,6 +2302,8 @@ object TunnelManager {
      * аккаунт VK → MAX по кругу) и переподключаемся. false — переходить некуда.
      */
     private suspend fun fallBackChannel(ctx: android.content.Context, failed: String, isSwitching: Boolean, reason: String): Boolean {
+        // 2.2.20: причина — в сохраняемый журнал (16.12 переход с MAX был виден, причина — нет).
+        com.wdtt.client.lite.RawLog.add("[КАНАЛ] ${com.wdtt.client.lite.ChannelFallback.name(failed)}: войти не удалось — ${reason.take(160)}")
         val signedIn = withContext(Dispatchers.Main) { com.wdtt.client.vkauth.VkSession.hasSessionCookie() }
         val next = com.wdtt.client.lite.ChannelFallback.onFailed(failed, { com.wdtt.client.lite.ChannelFallback.available(ctx, it, signedIn) })
             ?: return false

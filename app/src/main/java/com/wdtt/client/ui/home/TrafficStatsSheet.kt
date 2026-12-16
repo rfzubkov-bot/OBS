@@ -140,21 +140,22 @@ fun ProfileTrafficPanel(profileId: String, running: Boolean, modifier: Modifier 
             .clip(RoundedCornerShape(16.dp))
             .background(scheme.surfaceVariant)
             .clickable(enabled = s != null) { flow = flow.next() }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (s == null) "Трафик профиля" else "Трафик профиля · ${flow.title.lowercase()}",
-                style = MaterialTheme.typography.labelLarge, color = scheme.onSurface,
+                if (s == null) "Трафик профиля"
+                else "${flow.title} · " + TrafficStatsClient.sinceTitle(s.periodStart).ifBlank { TrafficStatsClient.monthTitle(s.month) },
+                fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scheme.onSurface,
                 modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Row(
                 Modifier.clip(RoundedCornerShape(8.dp)).clickable { TrafficStatsUi.open.value = true }.padding(start = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Подробнее", fontSize = 12.sp, color = scheme.onSurfaceVariant)
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                Text("Подробнее", fontSize = 11.sp, color = scheme.onSurfaceVariant)
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
             }
         }
         if (s == null) {
@@ -163,15 +164,11 @@ fun ProfileTrafficPanel(profileId: String, running: Boolean, modifier: Modifier 
         }
         val ru = flow.ru(s.split)
         val fo = flow.foreign(s.split)
-        SplitBar(ru, fo)
+        SplitBar(ru, fo, height = 6)
         Row(Modifier.fillMaxWidth()) {
             Legend("Россия", ru, ru + fo, RussiaColor, Modifier.weight(1f))
             Legend("Зарубеж", fo, ru + fo, ForeignColor, Modifier.weight(1f), end = true)
         }
-        Text(
-            periodLine(s) + " · мобильный интернет",
-            fontSize = 11.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 

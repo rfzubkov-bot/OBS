@@ -222,7 +222,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
             )
         }
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(14.dp))
         StatsRow(
             visible = state == TunnelUiState.On,
             sinceMs = since,
@@ -236,7 +236,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
         )
         // 2.2.19: трафик текущего профиля, Россия / зарубеж.
         if (profile != null) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
             ProfileTrafficPanel(
                 profileId = profileId,
                 running = state == TunnelUiState.On,
@@ -244,47 +244,58 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
             )
         }
 
-        Spacer(Modifier.weight(1f))
-        // The button is drawn 15% larger; the box reserves the larger size.
-        Box(Modifier.size(272.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.graphicsLayer { scaleX = 1.15f; scaleY = 1.15f }) {
-                ConnectButton(
-                    state = state,
-                    blend = powerPos.value,
-                    stages = stageView,
-                    onClick = {
-                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
-                        when {
-                            trustedPause != null -> TunnelActions.disconnect(context)
-                            state == TunnelUiState.Off -> {
-                                val activity = context as? MainActivity ?: return@ConnectButton
-                                TunnelActions.connect(activity) { problem ->
-                                    when (problem) {
-                                        TunnelActions.Problem.NoProfile -> {
-                                            Toast.makeText(context, "Профиль не выбран.", Toast.LENGTH_SHORT).show()
-                                            onOpenProfiles()
-                                        }
-                                        TunnelActions.Problem.NoCallLink -> {
-                                            Toast.makeText(context, "Для подключения нужна ссылка на звонок VK.", Toast.LENGTH_LONG).show()
-                                            sheetOpen = true
+        // 2.2.20: кнопка с подписью занимают свободное место между плитками и шкалой
+        // мощности; на невысоком экране кнопка уменьшается, шкала остаётся видна.
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            val btnSize = (maxHeight - 64.dp).coerceIn(150.dp, 272.dp)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // The button is drawn 15% larger; the box reserves the larger size.
+                // 2.2.20: на невысоком экране кнопка уменьшается, чтобы шкала мощности
+                // внизу оставалась видна (с панелью трафика она уезжала за край).
+                Box(Modifier.size(btnSize), contentAlignment = Alignment.Center) {
+                    val fit = btnSize / 272.dp
+                    Box(Modifier.graphicsLayer { scaleX = 1.15f * fit; scaleY = 1.15f * fit }) {
+                        ConnectButton(
+                            state = state,
+                            blend = powerPos.value,
+                            stages = stageView,
+                            onClick = {
+                                haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
+                                when {
+                                    trustedPause != null -> TunnelActions.disconnect(context)
+                                    state == TunnelUiState.Off -> {
+                                        val activity = context as? MainActivity ?: return@ConnectButton
+                                        TunnelActions.connect(activity) { problem ->
+                                            when (problem) {
+                                                TunnelActions.Problem.NoProfile -> {
+                                                    Toast.makeText(context, "Профиль не выбран.", Toast.LENGTH_SHORT).show()
+                                                    onOpenProfiles()
+                                                }
+                                                TunnelActions.Problem.NoCallLink -> {
+                                                    Toast.makeText(context, "Для подключения нужна ссылка на звонок VK.", Toast.LENGTH_LONG).show()
+                                                    sheetOpen = true
+                                                }
+                                            }
                                         }
                                     }
+                                    else -> TunnelActions.disconnect(context)
                                 }
-                            }
-                            else -> TunnelActions.disconnect(context)
-                        }
-                    },
-                )
+                            },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                StatusLine(state, level, stageView, when {
+                    trustedPause != null -> "Пауза: доверенная сеть «$trustedPause»"
+                    reconnecting -> "Переподключение…"
+                    running -> linkProblem
+                    else -> null
+                })
             }
         }
-        Spacer(Modifier.height(10.dp))
-        StatusLine(state, level, stageView, when {
-            trustedPause != null -> "Пауза: доверенная сеть «$trustedPause»"
-            reconnecting -> "Переподключение…"
-            running -> linkProblem
-            else -> null
-        })
-        Spacer(Modifier.weight(1f))
         PowerCard(
             level = level,
             locked = connecting,
@@ -539,11 +550,11 @@ private fun TrafficTile(traffic: Traffic, accent: Color, modifier: Modifier) {
             .background(scheme.surfaceVariant)
             // 2.2.18: нажатие — «Статистика» за месяц (Россия / зарубеж).
             .clickable { TrafficStatsUi.open.value = true }
-            .padding(vertical = 8.dp, horizontal = 4.dp),
+            .padding(vertical = 5.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
-        Text("Трафик", fontSize = 11.sp, color = scheme.onSurfaceVariant)
+        Text("Трафик", fontSize = 10.sp, color = scheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy((-3).dp)) {
                 FlowArrow(down = true, active = traffic.downActive, accent = accent, drift = drift)
@@ -585,11 +596,11 @@ private fun StatTile(label: String, value: String, dot: Color?, modifier: Modifi
         modifier
             .clip(RoundedCornerShape(14.dp))
             .background(scheme.surfaceVariant)
-            .padding(vertical = 8.dp, horizontal = 4.dp),
+            .padding(vertical = 5.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
-        Text(label, fontSize = 11.sp, color = scheme.onSurfaceVariant)
+        Text(label, fontSize = 10.sp, color = scheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (dot != null) Box(Modifier.size(7.dp).background(dot, CircleShape))
             Text(value, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface, maxLines = 1)
