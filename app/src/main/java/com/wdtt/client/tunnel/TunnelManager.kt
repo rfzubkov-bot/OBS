@@ -184,9 +184,31 @@ object TunnelManager {
         return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
     }
 
+    /**
+     * Почему туннель сейчас опускается внутри сеанса — для перерыва в карточке «Время»
+     * (2.2.21). Ставится перед markRunning(false), сбрасывается им же.
+     */
+    @Volatile private var downReason: String? = null
+
+    /** Причина ближайшей остановки туннеля (кто остановил) — для перерыва в сеансе. */
+    fun noteDownReason(reason: String) { downReason = reason }
+
+    /**
+     * 2.2.21: перезапусков подряд без единого готового потока. На 10-м подключение
+     * останавливается с понятной причиной вместо бесконечных попыток.
+     */
+    @Volatile private var recoveryFailStreak = 0
+    const val MAX_FAILED_RECOVERIES = 10
+
     private fun markRunning(value: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!value && running.value) {
+            com.wdtt.client.lite.SessionTracker.onDown(now, downReason ?: "связь прервалась")
+        }
+        downReason = null
         running.value = value
-        connectedSinceMs.value = if (value) System.currentTimeMillis() else 0L
+        // Время сеанса, а не текущего запуска клиента: перезапуски его не обнуляют.
+        connectedSinceMs.value = if (value) com.wdtt.client.lite.SessionTracker.onRunning(now) else 0L
         if (!value) linkProblem.value = null
         if (!value) {
             resetLiveStats()
@@ -368,6 +390,7 @@ object TunnelManager {
         android.util.Log.d("WDTT", "TunnelManager.start() called. isSwitching=$isSwitching, forceStart=$forceStart, running=${running.value}, connecting=${isConnecting.value}")
         synchronized(startGate) {
             if (running.value && !isSwitching) return
+            if (!isSwitching) recoveryFailStreak = 0
             // Повторный START (сервис/UI) не должен убивать текущий вход в звонок.
             if (!isSwitching && startJob?.isActive == true) {
                 android.util.Log.d("WDTT", "start() ignored: connect already in progress")
@@ -1262,6 +1285,7 @@ object TunnelManager {
                             upActive.value = prev != null && uplinkMb - prev >= ACTIVITY_MB
                             trafficUpMb.value = uplinkMb
                         }
+                        com.wdtt.client.lite.SessionTracker.onStats(now, downlinkMb, uplinkMb, pingMs.value)
                         if (downlinkMb != null && uplinkMb != null) {
                             if (downlinkMb > lastDownlinkMb) lastDownlinkChangedAtMs = now
                             if (uplinkMb > lastUplinkMb) lastUplinkChangedAtMs = now
@@ -1394,6 +1418,8 @@ object TunnelManager {
                             advanceConnectionPipeline(ConnectionStep.DTLS, ConnectionStep.WORKERS)
                         }
                         lineTrim.contains("[READY]") -> {
+                            com.wdtt.client.lite.SessionTracker.onReady(System.currentTimeMillis())
+                            recoveryFailStreak = 0
                             advanceConnectionPipeline(ConnectionStep.WORKERS, transportPipelineStep())
                         }
                         
@@ -1918,6 +1944,19 @@ object TunnelManager {
         }
     }
 
+    /** 2.2.21: восстановить подключение не вышло [MAX_FAILED_RECOVERIES] раз подряд — останавливаемся. */
+    private fun giveUpRecovery(context: Context) {
+        recoveryFailStreak = 0
+        val msg = "Не удалось восстановить подключение после $MAX_FAILED_RECOVERIES попыток. Проверьте интернет и подключитесь снова."
+        com.wdtt.client.lite.RawLog.add("[КЛИЕНТ] $MAX_FAILED_RECOVERIES попыток восстановления подряд без готового потока — останавливаю подключение")
+        updateLog("recovery_give_up", msg, 99, true)
+        lastFatalError.value = msg
+        reconnectRetryJob?.cancel()
+        scope.launch(Dispatchers.Main) {
+            TunnelControl.stop(context.applicationContext, "$MAX_FAILED_RECOVERIES неудачных попыток восстановления подряд")
+        }
+    }
+
     fun restartTransport(reason: String = "смена сети", force: Boolean = false) {
         reconnectAll(reason, force = force, preserveVpn = true)
     }
@@ -1961,6 +2000,12 @@ object TunnelManager {
                 lastReconnectAtMs = now
                 lastRestartElapsedMs = android.os.SystemClock.elapsedRealtime()
                 reconnectCount++
+                // 2.2.21: 10 перезапусков подряд, и ни один поток так и не стал готов —
+                // дальше пробовать бессмысленно, только батарея и непонятное «Переподключение…».
+                if (++recoveryFailStreak > MAX_FAILED_RECOVERIES) {
+                    giveUpRecovery(context)
+                    return@launch
+                }
 
                 isReconnecting.value = true
                 linkProblem.value = null
@@ -1999,6 +2044,7 @@ object TunnelManager {
                     lastActiveAtMs = 0L
                     lastStatsReceivedAtMs = 0L
                     resetTransportTrafficHealth()
+                    downReason = reason
                     markRunning(false)
                     config.value = null
                     start(context, params, isSwitching = true)
@@ -2034,6 +2080,7 @@ object TunnelManager {
     fun pause(reason: String = "Нет сети, жду её появления…") {
         if (!running.value) return
         linkProblem.value = reason
+        com.wdtt.client.lite.SessionTracker.onDown(System.currentTimeMillis(), "пауза: ${reason.trimEnd('…', '.')}")
         killProcess("пауза — $reason") // Не ставим running=false, чтоб сервис не умер
         activeWorkers.value = 0
     }
@@ -2571,6 +2618,11 @@ object TunnelManager {
     fun reportNetType(context: android.content.Context) {
         val t = com.wdtt.client.NetTypeProbe.current(context)
         if (t.isNotEmpty()) writeGoCommand("NET_TYPE $t")
+    }
+
+    /** 2.2.21: сменилась сота или вид мобильной сети — Go сразу проверяет потоки. */
+    fun noteCellChange(what: String) {
+        if (writeGoCommand("CELL_CHANGE")) android.util.Log.d("WDTT", "cell change: $what")
     }
 
     /** Белые списки включили/сняли: Go выключает/включает прямой путь до сервера. */

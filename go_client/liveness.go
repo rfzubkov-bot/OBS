@@ -57,7 +57,46 @@ const (
 	// ещё не значит, что поток ожил: иначе он «мигал» — вернулся и через
 	// секунду снова в карантин.
 	slowExitPongs = 2
+
+	// Быстрая проверка (2.2.21): смена соты или почти все потоки разом
+	// замолчали. Все потоки сразу шлют keepalive, и в течение fastCheckFor
+	// поток, молчащий дольше fastDeathTimeout, переподключается — не через
+	// 15 с, а через 7 с. После смены вышки старые потоки чаще всего мертвы:
+	// UDP-путь через NAT оператора не переживает переход.
+	fastDeathTimeout = 7 * time.Second
+	fastCheckFor     = 12 * time.Second
+	// fastCheckMinGap — не чаще: шквал событий одной смены соты — одна проверка.
+	fastCheckMinGap = 10 * time.Second
+	// massSilenceShare — доля потоков в карантине, при которой включается
+	// быстрая проверка (и не меньше massSilenceMin потоков).
+	massSilenceShare = 0.7
+	massSilenceMin   = 3
 )
+
+// fastCheckUntil — до какого момента действует быстрая проверка (unix ms);
+// fastCheckEpoch растёт с каждым запуском — потоки по нему шлют keepalive сразу.
+var (
+	fastCheckUntil atomic.Int64
+	fastCheckEpoch atomic.Int64
+	fastCheckLast  atomic.Int64
+)
+
+// triggerFastCheck включает быструю проверку потоков. false — недавно уже включали.
+func triggerFastCheck(now time.Time) bool {
+	last := fastCheckLast.Load()
+	if last != 0 && now.Sub(time.UnixMilli(last)) < fastCheckMinGap {
+		return false
+	}
+	if !fastCheckLast.CompareAndSwap(last, now.UnixMilli()) {
+		return false
+	}
+	fastCheckUntil.Store(now.Add(fastCheckFor).UnixMilli())
+	fastCheckEpoch.Add(1)
+	return true
+}
+
+// fastCheckActive — действует ли быстрая проверка.
+func fastCheckActive(now time.Time) bool { return now.UnixMilli() < fastCheckUntil.Load() }
 
 // lowPowerMode — экран выключен (команды SCREEN_OFF/SCREEN_ON из stdin).
 var lowPowerMode atomic.Bool
@@ -158,13 +197,15 @@ type livenessPlanner struct {
 	nextKeepalive time.Time
 	wasSleeping   bool
 	slow          bool
+	// fastEpoch — последний увиденный запуск быстрой проверки.
+	fastEpoch int64
 	// slowPongs — счётчик ответов (sessionLiveness.pongs) на момент входа в
 	// карантин или последней проверки без ответа.
 	slowPongs int64
 }
 
 func newLivenessPlanner(l *sessionLiveness, now time.Time) *livenessPlanner {
-	return &livenessPlanner{l: l, lastTick: now, nextKeepalive: now.Add(keepaliveInterval)}
+	return &livenessPlanner{l: l, lastTick: now, nextKeepalive: now.Add(keepaliveInterval), fastEpoch: fastCheckEpoch.Load()}
 }
 
 type livenessStep struct {
@@ -199,6 +240,18 @@ func (p *livenessPlanner) step(now time.Time, sleeping bool) livenessStep {
 		p.l.grace(now, timeout)
 		p.nextKeepalive = now
 		st.woke = true
+	}
+	// Быстрая проверка (смена соты, массовая тишина): keepalive сразу и
+	// короткий порог смерти. Только с включённым экраном — во сне радио
+	// и так спит, а порог 60 с там нужен.
+	if !sleeping {
+		if e := fastCheckEpoch.Load(); e != p.fastEpoch {
+			p.fastEpoch = e
+			p.nextKeepalive = now
+		}
+		if fastCheckActive(now) && timeout > fastDeathTimeout {
+			timeout = fastDeathTimeout
+		}
 	}
 
 	st.silent, st.dead = p.l.silentFor(now, timeout)

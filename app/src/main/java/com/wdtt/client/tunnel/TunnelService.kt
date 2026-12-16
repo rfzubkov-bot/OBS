@@ -74,6 +74,7 @@ class TunnelService : Service() {
         acquireWakeLock()
         setupNetworkCallback()
         setupScreenStateReceiver()
+        cellWatcher.start()
         TunnelManager.scope.launch {
             com.wdtt.client.lite.LiteSettings(applicationContext).sleepMode
                 .distinctUntilChanged()
@@ -1474,8 +1475,22 @@ class TunnelService : Service() {
         AppShortcuts.refreshAsync(applicationContext)
     }
 
+    /** 2.2.21: смена соты в мобильной сети — клиент сразу проверяет потоки. */
+    private var lastCellChangeMs = 0L
+    private val cellWatcher by lazy {
+        CellWatcher(this) { what ->
+            val now = System.currentTimeMillis()
+            if (now - lastCellChangeMs < 3_000L) return@CellWatcher
+            if (!TunnelManager.running.value || isTunnelPaused) return@CellWatcher
+            if (NetTypeProbe.current(this) != NetTypeProbe.CELL) return@CellWatcher
+            lastCellChangeMs = now
+            TunnelManager.noteCellChange(what)
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        cellWatcher.stop()
         networkRecoveryJob?.cancel()
         wakeRecoveryJob?.cancel()
         noNetworkPauseJob?.cancel()

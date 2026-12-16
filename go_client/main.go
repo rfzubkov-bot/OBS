@@ -189,6 +189,11 @@ func main() {
 				setWhitelistMode(false)
 			case line == "NET_CHANGE":
 				netChangeAt.Store(time.Now().UnixNano())
+			case line == "CELL_CHANGE":
+				// 2.2.21: телефон перешёл на другую соту — проверяем потоки сразу.
+				if triggerFastCheck(time.Now()) {
+					log.Printf("[СЕТЬ] Смена соты — проверяю потоки сразу, мёртвые переподключаю через %d с", int(fastDeathTimeout.Seconds()))
+				}
 			case strings.HasPrefix(line, "NET_TYPE "):
 				setNetType(strings.TrimPrefix(line, "NET_TYPE "))
 			case line == "IDLE_ON":

@@ -166,7 +166,13 @@ func (d *Dispatcher) SetSlow(w *WorkerSlot, slow bool) bool {
 	}
 	if registered {
 		if slow {
-			d.slowCount.Add(1)
+			n := int(d.slowCount.Add(1))
+			// 2.2.21: почти все потоки разом замолчали — скорее всего сменилась
+			// сота. Проверяем все потоки сразу и мёртвые снимаем через 7 с.
+			if total := len(d.workers); total >= massSilenceMin && float64(n) >= massSilenceShare*float64(total) &&
+				!lowPowerMode.Load() && triggerFastCheck(time.Now()) {
+				log.Printf("[СЕТЬ] Почти все потоки замолчали (%d из %d) — быстрая проверка: мёртвые переподключаю через %d с", n, total, int(fastDeathTimeout.Seconds()))
+			}
 		} else {
 			d.slowCount.Add(-1)
 		}

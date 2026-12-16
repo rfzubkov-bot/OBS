@@ -108,6 +108,9 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
     val ping by TunnelManager.pingMs.collectAsStateWithLifecycle()
     val downMb by TunnelManager.trafficDownMb.collectAsStateWithLifecycle()
     val upMb by TunnelManager.trafficUpMb.collectAsStateWithLifecycle()
+    // 2.2.21: трафик сеанса — прошлые запуски клиента внутри сеанса плюс текущий.
+    val session by com.wdtt.client.lite.SessionTracker.state.collectAsStateWithLifecycle()
+    var sessionCard by remember { mutableStateOf<SessionCard?>(null) }
     val downActive by TunnelManager.downActive.collectAsStateWithLifecycle()
     val upActive by TunnelManager.upActive.collectAsStateWithLifecycle()
     val linkProblem by TunnelManager.linkProblem.collectAsStateWithLifecycle()
@@ -226,13 +229,19 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
         StatsRow(
             visible = state == TunnelUiState.On,
             sinceMs = since,
-            traffic = Traffic(downMb, upMb, downActive, upActive),
+            traffic = Traffic(
+                sessionMb(downMb, session.baseDownMb),
+                sessionMb(upMb, session.baseUpMb),
+                downActive, upActive,
+            ),
             arrowColor = lerp(
                 lerp(levelColors(PowerLevel.Stable).accent, levelColors(PowerLevel.Balanced).accent, (powerPos.value * 2f).coerceIn(0f, 1f)),
                 levelColors(PowerLevel.Maximum).neon[1],
                 ((powerPos.value - 0.5f) * 2f).coerceIn(0f, 1f),
             ),
             ping = ping,
+            onTime = { sessionCard = SessionCard.Time },
+            onPing = { sessionCard = SessionCard.Ping },
         )
         // 2.2.19: трафик текущего профиля, Россия / зарубеж.
         if (profile != null) {
@@ -316,6 +325,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
     }
 
     if (logsOpen) LogsSheet(onDismiss = { logsOpen = false })
+    sessionCard?.let { SessionCardSheet(it, onDismiss = { sessionCard = null }) }
 
     if (donateOpen) {
         com.wdtt.client.ui.components.surface.ArdttDialog(
@@ -490,11 +500,18 @@ private fun StatusLine(state: TunnelUiState, level: PowerLevel, stage: com.wdtt.
 }
 
 /** Session traffic for the middle tile. */
+/** Трафик сеанса: текущий запуск клиента плюс прошлые запуски в этом сеансе; null — данных нет. */
+internal fun sessionMb(current: Double?, base: Double): Double? =
+    if (current == null && base <= 0.0) null else (current ?: 0.0) + base
+
 private data class Traffic(val downMb: Double?, val upMb: Double?, val downActive: Boolean, val upActive: Boolean)
 
 /** Uptime, traffic, ping. Space is reserved even when hidden, so the screen does not jump. */
 @Composable
-private fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowColor: Color, ping: Long) {
+private fun StatsRow(
+    visible: Boolean, sinceMs: Long, traffic: Traffic, arrowColor: Color, ping: Long,
+    onTime: () -> Unit = {}, onPing: () -> Unit = {},
+) {
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(400), label = "stats")
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(visible) {
@@ -517,9 +534,10 @@ private fun StatsRow(visible: Boolean, sinceMs: Long, traffic: Traffic, arrowCol
             },
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        StatTile("Время", uptime, null, Modifier.weight(1f))
+        // 2.2.21: «Время» и «Пинг» открывают подробности сеанса.
+        StatTile("Время", uptime, null, Modifier.weight(1f), onClick = onTime)
         TrafficTile(traffic, arrowColor, Modifier.weight(1f))
-        StatTile("Пинг", if (ping > 0) "$ping мс" else "—", PingColors.of(ping), Modifier.weight(1f))
+        StatTile("Пинг", if (ping > 0) "$ping мс" else "—", PingColors.of(ping), Modifier.weight(1f), onClick = onPing)
     }
 }
 
@@ -590,12 +608,13 @@ private fun FlowArrow(down: Boolean, active: Boolean, accent: Color, drift: Floa
 }
 
 @Composable
-private fun StatTile(label: String, value: String, dot: Color?, modifier: Modifier) {
+private fun StatTile(label: String, value: String, dot: Color?, modifier: Modifier, onClick: (() -> Unit)? = null) {
     val scheme = MaterialTheme.colorScheme
     Column(
         modifier
             .clip(RoundedCornerShape(14.dp))
             .background(scheme.surfaceVariant)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(vertical = 5.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(0.dp),

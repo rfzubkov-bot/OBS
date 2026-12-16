@@ -29,6 +29,9 @@ object TunnelControl {
 
     /** Строка журнала об остановке — только если туннель работал или подключался. */
     fun logStop(reason: String) {
+        // 2.2.21: отключился сам пользователь — сеанс закончен (время и трафик с нуля в следующий раз).
+        if (com.wdtt.client.lite.SessionTracker.isUserStop(reason)) com.wdtt.client.lite.SessionTracker.end()
+        else TunnelManager.noteDownReason(reason)
         if (!TunnelManager.running.value && !TunnelManager.isConnecting.value) return
         com.wdtt.client.lite.RawLog.add("[СТОП] Туннель остановлен: $reason")
         TunnelManager.lastStopReason = reason
