@@ -1276,7 +1276,8 @@ class TunnelService : Service() {
                         val pm = getSystemService(android.os.PowerManager::class.java)
                         if (widgetTick && pm?.isInteractive == true) TunnelWidgetProvider.refresh(applicationContext)
                     }
-                    delay(2000)
+                    // 2.2.22: экран выключен — уведомление и проверки раз в 10 с, а не 2 с.
+                    delay(if (TunnelManager.statsSlow) 10_000L else 2000L)
                 }
             } finally {
                 reconnectObserver.cancel()

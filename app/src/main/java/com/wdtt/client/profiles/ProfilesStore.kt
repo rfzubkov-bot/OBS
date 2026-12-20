@@ -30,6 +30,10 @@ data class ConnectionProfile(
     val diagKey: String = "",
     /** Тип ключа: [KIND_RAW] (RAW-туннель) или [KIND_OBS] (классический WDTT через WireGuard). */
     val kind: String = KIND_RAW,
+    /** Порт RAW сервера из ссылки (raw=), 0 — в ссылке не было. */
+    val rawPort: Int = 0,
+    /** Порт прямого пути сервера из ссылки (direct=), 0 — в ссылке не было. */
+    val directPort: Int = 0,
 ) {
     val isObs: Boolean get() = kind == KIND_OBS
     /** vless:// vmess:// trojan:// ss:// key; [password] holds the whole link. */
@@ -39,6 +43,9 @@ data class ConnectionProfile(
         const val KIND_RAW = "raw"
         const val KIND_OBS = "obs"
         const val KIND_PROXY = "proxy"
+
+        /** Порт из ссылки или файла: 1..65535, иначе 0. */
+        fun linkPort(v: String?): Int = v?.trim()?.toIntOrNull()?.takeIf { it in 1..65535 } ?: 0
     }
 }
 
@@ -82,6 +89,8 @@ class ProfilesStore(context: Context) {
         private fun groupIdKey(id: String) = stringPreferencesKey("profile_group_id_$id")
         private fun diagKeyKey(id: String) = stringPreferencesKey("profile_diag_key_enc_$id")
         private fun kindKey(id: String) = stringPreferencesKey("profile_kind_$id")
+        private fun rawPortKey(id: String) = intPreferencesKey("profile_raw_port_$id")
+        private fun directPortKey(id: String) = intPreferencesKey("profile_direct_port_$id")
 
         private const val GROUPS_IDS_KEY = "groups_ids"
         private fun groupsIdsKey() = stringPreferencesKey(GROUPS_IDS_KEY)
@@ -123,7 +132,8 @@ class ProfilesStore(context: Context) {
                 val useGlobal = prefs[useGlobalHashesKey(id)] ?: true
                 val diagKey = secureStore.decrypt(prefs[diagKeyKey(id)] ?: "") ?: ""
                 val kind = prefs[kindKey(id)] ?: ConnectionProfile.KIND_RAW
-                list.add(ConnectionProfile(id, name, peer, hashes, workers, port, pass, traffic, groupId, useGlobal, diagKey, kind))
+                list.add(ConnectionProfile(id, name, peer, hashes, workers, port, pass, traffic, groupId, useGlobal, diagKey, kind,
+                    rawPort = prefs[rawPortKey(id)] ?: 0, directPort = prefs[directPortKey(id)] ?: 0))
             }
             list
         }
@@ -359,6 +369,8 @@ class ProfilesStore(context: Context) {
             prefs[groupIdKey(profile.id)] = profile.groupId
             prefs[useGlobalHashesKey(profile.id)] = profile.useGlobalHashes
             prefs[kindKey(profile.id)] = profile.kind
+            prefs[rawPortKey(profile.id)] = profile.rawPort
+            prefs[directPortKey(profile.id)] = profile.directPort
             if (profile.diagKey.isBlank()) {
                 prefs.remove(diagKeyKey(profile.id))
             } else {
@@ -399,6 +411,8 @@ class ProfilesStore(context: Context) {
             prefs.remove(trafficKey(id))
             prefs.remove(groupIdKey(id))
             prefs.remove(diagKeyKey(id))
+            prefs.remove(rawPortKey(id))
+            prefs.remove(directPortKey(id))
         }
     }
 
@@ -476,7 +490,8 @@ class ProfilesStore(context: Context) {
         val useGlobal = prefs[useGlobalHashesKey(id)] ?: hashes.isBlank()
         val diagKey = secureStore.decrypt(prefs[diagKeyKey(id)] ?: "") ?: ""
         val kind = prefs[kindKey(id)] ?: ConnectionProfile.KIND_RAW
-        return ConnectionProfile(id, name, peer, hashes, workers, port, pass, traffic, groupId, useGlobal, diagKey, kind)
+        return ConnectionProfile(id, name, peer, hashes, workers, port, pass, traffic, groupId, useGlobal, diagKey, kind,
+            rawPort = prefs[rawPortKey(id)] ?: 0, directPort = prefs[directPortKey(id)] ?: 0)
     }
 
     suspend fun incrementProfileTraffic(id: String, additionalTrafficMb: Double) = withContext(Dispatchers.IO) {

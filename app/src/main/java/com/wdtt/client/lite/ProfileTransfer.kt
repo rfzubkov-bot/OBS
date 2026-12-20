@@ -18,8 +18,10 @@ object ProfileTransfer {
         fun enc(v: String) = URLEncoder.encode(v, "UTF-8")
         val peer = PeerAddress.ensurePort(profile.peer, DEFAULT_DTLS_PORT)
         val dk = if (profile.diagKey.isNotBlank()) "&dk=" + enc(profile.diagKey) else ""
+        val raw = if (profile.rawPort > 0) "&raw=${profile.rawPort}" else ""
+        val direct = if (profile.directPort > 0) "&direct=${profile.directPort}" else ""
         return "qwdtt://config?name=${enc(profile.name)}&peer=${enc(peer)}&hashes=${enc(hashes)}" +
-            "&workers=${profile.workersPerHash}&port=${profile.listenPort}&pass=${enc(profile.password)}$dk"
+            "&workers=${profile.workersPerHash}&port=${profile.listenPort}&pass=${enc(profile.password)}$dk$raw$direct"
     }
 
     /**

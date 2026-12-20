@@ -100,23 +100,26 @@ object TunnelActions {
         val settings = SettingsStore(context)
         val store = ProfilesStore(context)
         store.applyProfile(context, profileId)
+        val profile = store.getProfileOnce(profileId)
         // OBS keys are classic WDTT (WireGuard over TURN); the rest run the RAW tunnel.
-        val obs = store.getProfileOnce(profileId)?.isObs == true
+        val obs = profile?.isObs == true
         val lite = LiteSettings(context)
         // A server without RAW (seen as "no RAW config"): WireGuard for a day.
         val noRaw = obs && lite.noRawUntil(profileId) > System.currentTimeMillis()
         val raw = !obs || (lite.obsRaw.first() && !noRaw)
         settings.saveConnectionMode(if (raw) SettingsStore.CONNECTION_MODE_RAWTUN else SettingsStore.CONNECTION_MODE_VPN)
-        // OBS servers have the RAW port three above the main one (56000 → 56003,
-        // a separate install 57000 → 57003): take the ports from the key itself.
-        if (obs) {
-            val peer = store.getProfileOnce(profileId)?.peer.orEmpty()
-            val dtls = com.wdtt.client.PeerAddress.port(peer)
-            if (dtls != null) {
-                settings.saveManualPortsEnabled(true)
-                settings.saveServerDtlsPort(dtls)
-                settings.saveServerRawPort(dtls + 3)
-            }
+        // Ports from the key itself: raw= / direct= when the link has them; otherwise
+        // OBS servers have RAW three above the main port (56000 → 56003, a separate
+        // install 57000 → 57003) and direct two above.
+        val dtls = com.wdtt.client.PeerAddress.port(profile?.peer.orEmpty())
+        val base = dtls ?: 56000
+        val rawPort = profile?.rawPort?.takeIf { it > 0 } ?: if (obs && dtls != null) dtls + 3 else 0
+        val directPort = profile?.directPort?.takeIf { it > 0 } ?: 0
+        if (rawPort > 0 || directPort > 0) {
+            settings.saveManualPortsEnabled(true)
+            settings.saveServerDtlsPort(base)
+            settings.saveServerRawPort(if (rawPort > 0) rawPort else base + 3)
+            settings.saveServerDirectPort(if (directPort > 0) directPort else base + 2)
         } else {
             settings.saveManualPortsEnabled(false)
         }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"bufio"
 	"context"
 	"flag"
@@ -336,6 +337,17 @@ func main() {
 	}
 
 	peer, err := net.ResolveUDPAddr("udp", *peerAddr)
+	// 2.2.22: после смены сети DNS может отвечать не сразу — ищем адрес сервера
+	// до 60 с, а не падаем через 20 с (журнал 17.12 18:08).
+	for deadline := time.Now().Add(60 * time.Second); err != nil && isDNSError(err) && time.Now().Before(deadline); {
+		log.Printf("[КЛИЕНТ] Адрес сервера не найден (%v), повтор через 3 с", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(3 * time.Second):
+		}
+		peer, err = net.ResolveUDPAddr("udp", *peerAddr)
+	}
 	if err != nil {
 		log.Fatalf("[КЛИЕНТ] Ошибка разбора пира: %v", err)
 	}
@@ -768,4 +780,9 @@ func resolveAPITarget(ctx context.Context, target string) (netip.AddrPort, error
 		return netip.AddrPort{}, fmt.Errorf("имя %s не разрешилось: %v", host, err)
 	}
 	return netip.AddrPortFrom(addrs[0].Unmap(), uint16(port)), nil
+}
+
+func isDNSError(err error) bool {
+	var dnsErr *net.DNSError
+	return errors.As(err, &dnsErr)
 }

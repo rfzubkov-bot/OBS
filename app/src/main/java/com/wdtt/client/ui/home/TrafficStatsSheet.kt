@@ -19,9 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,8 +65,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Статистика «Россия / зарубеж». Последняя сводка профиля общая для панели на
- * главном экране и листа «Статистика».
+ * Статистика «Россия / зарубеж»: последняя сводка профиля для листа «Статистика».
  */
 object TrafficStatsUi {
     val open = MutableStateFlow(false)
@@ -96,80 +92,9 @@ private val RussiaColor = Color(0xFF3B82F6)
 private val ForeignColor = Color(0xFFF59E0B)
 private const val REFRESH_MS = 5 * 60_000L
 
-/** Что показывает панель: всего, скачано или отдано. */
-private enum class Flow(val title: String) {
-    Total("Всего"), Down("Скачано"), Up("Отдано");
-
-    fun ru(s: Split) = when (this) { Total -> s.ru; Down -> s.ruIn; Up -> s.ruOut }
-    fun foreign(s: Split) = when (this) { Total -> s.foreign; Down -> s.foreignIn; Up -> s.foreignOut }
-    fun next() = entries[(ordinal + 1) % entries.size]
-}
-
 private fun periodLine(s: Summary): String {
     val since = TrafficStatsClient.sinceTitle(s.periodStart)
     return if (since.isNotBlank()) "Период $since" else TrafficStatsClient.monthTitle(s.month)
-}
-
-/**
- * Панель на главном экране (2.2.19): трафик текущего профиля за период, Россия /
- * зарубеж. Нажатие переключает «Всего / Скачано / Отдано», стрелка — подробности.
- */
-@Composable
-fun ProfileTrafficPanel(profileId: String, running: Boolean, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val scheme = MaterialTheme.colorScheme
-    val all by TrafficStatsUi.latest.collectAsState()
-    val failure by TrafficStatsUi.failure.collectAsState()
-    var flow by remember { mutableStateOf(Flow.Total) }
-
-    LaunchedEffect(profileId) { TrafficStatsUi.loadCached(context, profileId) }
-    LaunchedEffect(profileId, running) {
-        if (!running || profileId.isBlank()) return@LaunchedEffect
-        delay(3_000) // туннель только поднялся — вход в API ещё открывается
-        while (true) {
-            TrafficStatsUi.refresh(context, profileId)
-            delay(REFRESH_MS)
-        }
-    }
-    val s = all[profileId]
-    if (s == null && failure == TrafficStatsClient.NotSupported) return // сервер без статистики — панели нет
-
-    Column(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(scheme.surfaceVariant)
-            .clickable(enabled = s != null) { flow = flow.next() }
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (s == null) "Трафик профиля"
-                else "${flow.title} · " + TrafficStatsClient.sinceTitle(s.periodStart).ifBlank { TrafficStatsClient.monthTitle(s.month) },
-                fontSize = 12.sp, fontWeight = FontWeight.Medium, color = scheme.onSurface,
-                modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Row(
-                Modifier.clip(RoundedCornerShape(8.dp)).clickable { TrafficStatsUi.open.value = true }.padding(start = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Подробнее", fontSize = 11.sp, color = scheme.onSurfaceVariant)
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-            }
-        }
-        if (s == null) {
-            Text("Данные появятся после подключения.", fontSize = 12.sp, color = scheme.onSurfaceVariant)
-            return@Column
-        }
-        val ru = flow.ru(s.split)
-        val fo = flow.foreign(s.split)
-        SplitBar(ru, fo, height = 6)
-        Row(Modifier.fillMaxWidth()) {
-            Legend("Россия", ru, ru + fo, RussiaColor, Modifier.weight(1f))
-            Legend("Зарубеж", fo, ru + fo, ForeignColor, Modifier.weight(1f), end = true)
-        }
-    }
 }
 
 /** Полоса Россия / зарубеж с плавным переходом. */
@@ -188,18 +113,6 @@ private fun SplitBar(ru: Long, foreign: Long, modifier: Modifier = Modifier, hei
         val w = size.width * share
         drawRect(RussiaColor, size = Size((w - gap / 2).coerceAtLeast(0f), size.height))
         drawRect(ForeignColor, topLeft = Offset(w + gap / 2, 0f), size = Size((size.width - w - gap / 2).coerceAtLeast(0f), size.height))
-    }
-}
-
-@Composable
-private fun Legend(title: String, part: Long, total: Long, color: Color, modifier: Modifier = Modifier, end: Boolean = false) {
-    Row(modifier, horizontalArrangement = if (end) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-        Spacer(Modifier.width(6.dp))
-        Text(
-            "$title ${TrafficStatsClient.gb(part)} · ${TrafficStatsClient.percent(part, total)}%",
-            fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
-        )
     }
 }
 

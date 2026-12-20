@@ -798,6 +798,10 @@ class SettingsStore(context: Context) {
         dataStore.edit { prefs -> prefs[SERVER_RAW_PORT] = port.coerceIn(1, 65535) }
     }
 
+    suspend fun saveServerDirectPort(port: Int) {
+        dataStore.edit { prefs -> prefs[SERVER_DIRECT_PORT] = port.coerceIn(1, 65535) }
+    }
+
     suspend fun saveTurnTransport(transport: String) {
         val normalized = normalizeTurnTransport(transport)
         dataStore.edit { prefs ->

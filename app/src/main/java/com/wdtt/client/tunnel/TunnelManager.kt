@@ -150,6 +150,7 @@ object TunnelManager {
     private const val ACTIVITY_MB = 0.01
     /** No stats from the client this long: the ring stops saying «Подключено». */
     private const val LINK_SILENT_MS = 20_000L
+    private const val LINK_SILENT_SLEEP_MS = 75_000L
     val isReconnecting = MutableStateFlow(false)
     /**
      * The tunnel is on but carries nothing right now (no network, all streams lost,
@@ -169,6 +170,12 @@ object TunnelManager {
     @Volatile private var pendingManualDiag = false
     /** Экран включён — Go реже шлёт keepalive, пока он выключен (go_client/liveness.go). */
     @Volatile private var screenOn = true
+
+    /**
+     * 2.2.22: экран выключен и клиенту отправлен SCREEN_OFF — статистика от клиента
+     * приходит раз в 30 с, а не 3 с; проверки по её свежести ждут дольше.
+     */
+    val statsSlow: Boolean get() = !screenOn && com.wdtt.client.lite.SleepMode.lowPowerKeepalive(sleepMode)
     /** Строки в stdin Go-процесса пишутся из разных потоков — не даём им перемешаться. */
     private val goStdinLock = Any()
     /** Плановый рестарт транспорта (смена сети): log reader не должен сбрасывать running. */
@@ -1009,7 +1016,10 @@ object TunnelManager {
         markRunning(true)
         activeWorkers.value = 0
         reconnectRetryStreak++
-        val waitMs = when (reconnectRetryStreak) {
+        // 2.2.22: попытка без DNS — сети нет, к 10 неудачам подряд не считается; повтор раз в минуту.
+        val noNetwork = reason == "DNS недоступен"
+        if (noNetwork && recoveryFailStreak > 0) recoveryFailStreak--
+        val waitMs = if (noNetwork) 60_000L else when (reconnectRetryStreak) {
             1 -> 15_000L
             2 -> 30_000L
             else -> 60_000L
@@ -1638,12 +1648,16 @@ object TunnelManager {
                     updateLog("sys_error", "Процесс остановлен: ${e.message}", -1, true)
                 }
             } finally {
+                // 2.2.22: клиент упал посреди работающей сессии (например, не нашёл адрес
+                // сервера после смены сети) — мягкий повтор, а не конец сессии.
+                var softRetryReason: String? = null
                 // Если процесс умер сам, ловим код выхода
                 try {
                     val exitCode = observedProcess.exitValue()
                     com.wdtt.client.lite.RawLog.marker("клиент завершился, код $exitCode")
                     if (exitCode != 0 && !transportRestartInProgress) {
                         updateLog("sys_exit", "Процесс крашнулся с кодом $exitCode", 99, true)
+                        if (running.value && currentParams != null) softRetryReason = "клиент завершился с кодом $exitCode"
                     }
                 } catch (_: IllegalThreadStateException) {
                     if (!transportRestartInProgress) {
@@ -1654,7 +1668,7 @@ object TunnelManager {
                     process = null
                     interruptDiagnostics()
                     if (!transportRestartInProgress) {
-                        markRunning(false)
+                        softRetryReason?.let { handleSwitchingStartFailed(it) } ?: markRunning(false)
                     }
                 }
             }
@@ -1822,7 +1836,7 @@ object TunnelManager {
                 // Детекция зомби: процесс жив, но 0 воркеров
                 val workers = activeWorkers.value
                 if (workers > 0 && lastStatsReceivedAtMs > 0L &&
-                    System.currentTimeMillis() - lastStatsReceivedAtMs > LINK_SILENT_MS && !transportRestartInProgress
+                    System.currentTimeMillis() - lastStatsReceivedAtMs > (if (statsSlow) LINK_SILENT_SLEEP_MS else LINK_SILENT_MS) && !transportRestartInProgress
                 ) {
                     linkProblem.value = "Нет ответа от сервера, восстанавливаю…"
                 }
@@ -2003,8 +2017,14 @@ object TunnelManager {
                 // 2.2.21: 10 перезапусков подряд, и ни один поток так и не стал готов —
                 // дальше пробовать бессмысленно, только батарея и непонятное «Переподключение…».
                 if (++recoveryFailStreak > MAX_FAILED_RECOVERIES) {
-                    giveUpRecovery(context)
-                    return@launch
+                    // 2.2.22: без интернета (звонок, сеть без трафика) не останавливаемся —
+                    // повторяем, пока сеть не оживёт; стоп, только если интернет есть.
+                    if (com.wdtt.client.lite.InternetCheck.direct()) {
+                        giveUpRecovery(context)
+                        return@launch
+                    }
+                    recoveryFailStreak = MAX_FAILED_RECOVERIES
+                    com.wdtt.client.lite.RawLog.add("[СЕТЬ] Интернета нет — попытка восстановления не засчитана, повторяю")
                 }
 
                 isReconnecting.value = true

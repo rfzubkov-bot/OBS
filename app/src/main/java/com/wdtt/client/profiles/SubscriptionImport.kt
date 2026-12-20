@@ -175,7 +175,9 @@ object SubscriptionImport {
             trafficMb = traffic.coerceAtLeast(0.0),
             groupId = "",
             useGlobalHashes = hashes.isBlank(),
-            diagKey = jsonObj.optString("diagKey", jsonObj.optString("dk", "")).trim()
+            diagKey = jsonObj.optString("diagKey", jsonObj.optString("dk", "")).trim(),
+            rawPort = ConnectionProfile.linkPort(jsonObj.optString("rawPort", jsonObj.optString("raw", ""))),
+            directPort = ConnectionProfile.linkPort(jsonObj.optString("directPort", jsonObj.optString("direct", ""))),
         )
     }
 
@@ -197,7 +199,9 @@ object SubscriptionImport {
                 listenPort = port,
                 password = pass,
                 useGlobalHashes = hashes.isBlank(),
-                diagKey = uri.getQueryParameter("dk").orEmpty().trim()
+                diagKey = uri.getQueryParameter("dk").orEmpty().trim(),
+                rawPort = ConnectionProfile.linkPort(uri.getQueryParameter("raw")),
+                directPort = ConnectionProfile.linkPort(uri.getQueryParameter("direct")),
             )
         } catch (_: Exception) {
             null

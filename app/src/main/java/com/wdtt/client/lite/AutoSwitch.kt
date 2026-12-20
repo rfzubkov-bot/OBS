@@ -140,13 +140,15 @@ object AutoSwitch {
             var settleUntil = 0L
             var lastTick = 0L
             while (isActive) {
-                delay(1_000)
+                // 2.2.22: экран выключен — раз в 5 с, а не каждую секунду.
+                val tickMs = if (TunnelManager.statsSlow) 5_000L else 1_000L
+                delay(tickMs)
                 // Монотонное время: оно не прыгает при смене часов. Если между тиками
                 // прошло много (система заморозила приложение), всё, что было до этого,
                 // не в счёт — иначе после разморозки «15 с без ответа» наступают мгновенно
                 // и профиль переключается, хотя он ни при чём (журнал 09.12, 04:32).
                 val now = android.os.SystemClock.elapsedRealtime()
-                val frozen = lastTick > 0L && now - lastTick > FROZEN_GAP_MS
+                val frozen = lastTick > 0L && now - lastTick > FROZEN_GAP_MS + tickMs - 1_000L
                 lastTick = now
                 val wanted = TunnelManager.running.value || TunnelManager.isConnecting.value ||
                     TunnelManager.isReconnecting.value
@@ -174,7 +176,9 @@ object AutoSwitch {
                 }
                 val down = TunnelManager.trafficDownMb.value
                 if (down != null && down != lastDown) { lastDown = down; lastDownChangeAt = now }
-                val answering = TunnelManager.pingMs.value > 0 || now - lastDownChangeAt < 10_000
+                // Экран выключен — статистика раз в 30 с, окно шире.
+                val answering = TunnelManager.pingMs.value > 0 ||
+                    now - lastDownChangeAt < (if (TunnelManager.statsSlow) 75_000L else 10_000L)
                 val healthy = TunnelManager.running.value && !TunnelManager.isConnecting.value &&
                     TunnelManager.linkProblem.value == null && TunnelManager.activeWorkers.value > 0 && answering
                 val sn = switchNowFor

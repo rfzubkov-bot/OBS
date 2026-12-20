@@ -16,6 +16,11 @@ func NewStats() *Stats {
 	return &Stats{}
 }
 
+const (
+	statsReportSleep    = 30 * time.Second
+	statsBurstTickSleep = 5 * time.Second
+)
+
 func (s *Stats) RunLoop(shutdown <-chan struct{}) {
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
@@ -25,12 +30,24 @@ func (s *Stats) RunLoop(shutdown <-chan struct{}) {
 	var burst speedBurst
 	sec := time.NewTicker(time.Second)
 	defer sec.Stop()
+	// 2.2.22: экран выключен (lowPowerMode) — строка [СТАТИСТИКА] раз в 30 с,
+	// замер скорости раз в 5 с: каждая строка будит приложение.
+	secSlow := false
+	var lastReport time.Time
 
 	for {
 		select {
 		case <-shutdown:
 			return
 		case now := <-sec.C:
+			if slow := lowPowerMode.Load(); slow != secSlow {
+				secSlow = slow
+				if slow {
+					sec.Reset(statsBurstTickSleep)
+				} else {
+					sec.Reset(time.Second)
+				}
+			}
 			if line := burst.sample(now, s.TotalBytesUp.Load(), s.TotalBytesDown.Load()); line != "" {
 				log.Print(line)
 			}
@@ -44,6 +61,10 @@ func (s *Stats) RunLoop(shutdown <-chan struct{}) {
 
 			silence.check(now, active, up)
 			journal.tick(now, up, down, 3*time.Second)
+			if lowPowerMode.Load() && now.Sub(lastReport) < statsReportSleep {
+				continue
+			}
+			lastReport = now
 
 			// Пинг дописывается в конец строки: старые разборщики строки его не видят.
 			if ms := ping.next(now); ms > 0 {

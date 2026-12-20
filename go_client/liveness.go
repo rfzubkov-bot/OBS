@@ -284,6 +284,12 @@ func (p *livenessPlanner) step(now time.Time, sleeping bool) livenessStep {
 	if !now.Before(p.nextKeepalive) {
 		st.sendKeepalive = true
 		p.nextKeepalive = now.Add(interval)
+		if sleeping && !st.slow {
+			// 2.2.22: экран выключен — все потоки шлют keepalive по общему такту
+			// (кратно interval по часам), одной пачкой. Раньше каждый поток слал по
+			// своему отсчёту, пакет уходил каждые 3–5 с и модем не засыпал.
+			p.nextKeepalive = now.Truncate(interval).Add(interval)
+		}
 	}
 	return st
 }

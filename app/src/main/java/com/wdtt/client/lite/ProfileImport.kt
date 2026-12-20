@@ -107,6 +107,8 @@ internal fun parseQrConfig(rawText: String): ConnectionProfile? {
                 password = pass,
                 diagKey = uri.getQueryParameter("dk").orEmpty().trim(),
                 kind = kind,
+                rawPort = ConnectionProfile.linkPort(uri.getQueryParameter("raw")),
+                directPort = ConnectionProfile.linkPort(uri.getQueryParameter("direct")),
             )
         } catch (e: Exception) {
             // fallback
@@ -141,7 +143,9 @@ internal fun parseQrConfig(rawText: String): ConnectionProfile? {
                 workersPerHash = workers,
                 listenPort = port,
                 password = pass,
-                diagKey = jsonObj.optString("diagKey", jsonObj.optString("dk", "")).trim()
+                diagKey = jsonObj.optString("diagKey", jsonObj.optString("dk", "")).trim(),
+                rawPort = ConnectionProfile.linkPort(jsonObj.optString("rawPort", jsonObj.optString("raw", ""))),
+                directPort = ConnectionProfile.linkPort(jsonObj.optString("directPort", jsonObj.optString("direct", ""))),
             )
         } catch (e: Exception) {
             // invalid json

@@ -50,6 +50,7 @@ object ObsLinks {
         val b = StringBuilder("qwdtt://config?name=${e(name)}&peer=${e("${server.publicHost}:${server.dtlsPort}")}")
         b.append("&hashes=${e(hashes(server, key))}&workers=9&port=9000&pass=${e(key.password)}&type=obs")
         if (diagKey.isNotBlank()) b.append("&dk=${e(diagKey)}")
+        if (server.rawPort > 0) b.append("&raw=${server.rawPort}")
         return b.toString()
     }
 
@@ -300,6 +301,7 @@ object ServerActions {
             useGlobalHashes = false,
             password = key.password,
             kind = ConnectionProfile.KIND_OBS,
+            rawPort = server.rawPort,
         )
         profiles.saveProfile(profile)
         val settings = SettingsStore(context)
@@ -369,6 +371,7 @@ object ServerActions {
                 vkHashes = ObsLinks.hashes(server, key),
                 workersPerHash = 9, listenPort = 9000, password = key.password,
                 useGlobalHashes = false, kind = ConnectionProfile.KIND_OBS,
+                rawPort = server.rawPort,
             )
         )
     }

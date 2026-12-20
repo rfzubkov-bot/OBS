@@ -243,15 +243,6 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
             onTime = { sessionCard = SessionCard.Time },
             onPing = { sessionCard = SessionCard.Ping },
         )
-        // 2.2.19: трафик текущего профиля, Россия / зарубеж.
-        if (profile != null) {
-            Spacer(Modifier.height(8.dp))
-            ProfileTrafficPanel(
-                profileId = profileId,
-                running = state == TunnelUiState.On,
-                modifier = Modifier.widthIn(max = 460.dp),
-            )
-        }
 
         // 2.2.20: кнопка с подписью занимают свободное место между плитками и шкалой
         // мощности; на невысоком экране кнопка уменьшается, шкала остаётся видна.

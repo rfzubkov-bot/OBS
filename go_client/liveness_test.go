@@ -187,3 +187,28 @@ func TestLivenessGraceNeverShortensWindow(t *testing.T) {
 		t.Fatalf("grace moved a fresh lastRx backwards: %d", got)
 	}
 }
+
+func TestLivenessScreenOffKeepalivesBatched(t *testing.T) {
+	// Потоки запущены в разное время: при выключенном экране keepalive всех
+	// потоков уходят в одну и ту же секунду общего такта (кратно 20 с).
+	for _, offset := range []time.Duration{0, 3 * time.Second, 7 * time.Second, 13 * time.Second} {
+		s := newSim(t)
+		s.now = s.now.Add(offset)
+		s.p = newLivenessPlanner(s.l, s.now)
+		s.l.notePong(s.now)
+		s.run(10*time.Second, false, true)
+		from := len(s.sent)
+		s.run(3*time.Minute, true, true)
+		got := s.sent[from+1:] // первый — ещё по старому отсчёту
+		if len(got) < 7 {
+			t.Fatalf("offset %v: %d keepalives in 3 min, want ~9", offset, len(got))
+		}
+		for _, at := range got {
+			abs := s.t0.Add(at)
+			phase := abs.Sub(abs.Truncate(keepaliveIntervalSleep))
+			if phase > livenessTick {
+				t.Fatalf("offset %v: keepalive at %v is %v off the shared beat", offset, at, phase)
+			}
+		}
+	}
+}
