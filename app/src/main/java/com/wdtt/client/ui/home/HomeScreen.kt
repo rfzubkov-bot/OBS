@@ -1,5 +1,7 @@
 package com.wdtt.client.ui.home
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.outlined.Add
 
 import android.widget.Toast
@@ -194,23 +196,16 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(Modifier.fillMaxWidth().widthIn(max = 460.dp), verticalAlignment = Alignment.CenterVertically) {
-            com.wdtt.client.ui.components.control.FitText(
-                "OBS",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onBackground,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Start,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 8.dp)
-                    .pointerInput(Unit) { detectTapGestures(onLongPress = { haptics.perform(com.wdtt.client.ui.motion.Haptic.LongPress); logsOpen = true }) },
-            )
+            // 2.2.23: no «OBS» title; the profile chip leads the row.
             ProfileChip(
                 name = profile?.name?.let { com.wdtt.client.lite.CountryFlag.withFlag(it) } ?: "Нет профиля",
                 value = if (profile == null) null else subView.short,
                 tone = if (profile == null) SubscriptionTone.Unknown else subView.tone,
                 ping = if (state == TunnelUiState.On) ping else 0L,
                 onClick = { if (profile == null) onAddProfile() else sheetOpen = true },
+                onLongClick = { haptics.perform(com.wdtt.client.ui.motion.Haptic.LongPress); logsOpen = true },
             )
+            Spacer(Modifier.weight(1f))
             com.wdtt.client.ui.components.control.ArdttButton(
                 icon = Icons.Outlined.LocalCafe,
                 contentDescription = "Угостить разработчика кофе",
@@ -298,7 +293,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
         }
         PowerCard(
             level = level,
-            locked = connecting,
+            locked = false,
             onLevelChange = { new ->
                 scope.launch {
                     lite.savePowerLevel(new)
@@ -398,8 +393,9 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ProfileChip(name: String, value: String?, tone: SubscriptionTone, ping: Long, onClick: () -> Unit) {
+private fun ProfileChip(name: String, value: String?, tone: SubscriptionTone, ping: Long, onClick: () -> Unit, onLongClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val toneColor = when (tone) {
         SubscriptionTone.Warn -> ToneColors.Warn
@@ -407,7 +403,7 @@ private fun ProfileChip(name: String, value: String?, tone: SubscriptionTone, pi
         else -> null
     }
     val bg by animateColorAsState(
-        toneColor?.copy(alpha = 0.3f)?.compositeOver(scheme.surface) ?: scheme.surfaceVariant,
+        toneColor?.copy(alpha = 0.3f)?.compositeOver(scheme.surface) ?: scheme.surface,
         tween(300), label = "chip",
     )
     val dot by animateColorAsState(PingColors.of(ping) ?: scheme.outline.copy(alpha = 0.5f), tween(300), label = "dot")
@@ -415,8 +411,10 @@ private fun ProfileChip(name: String, value: String?, tone: SubscriptionTone, pi
         Modifier
             .clip(RoundedCornerShape(50))
             .background(bg)
-            .clickable(role = Role.Button, onClickLabel = "Открыть сведения о профиле", onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .border(1.dp, scheme.outlineVariant, RoundedCornerShape(50))
+            // Long press opens the connection log (it was on the removed «OBS» title).
+            .combinedClickable(role = Role.Button, onClickLabel = "Открыть сведения о профиле", onLongClick = onLongClick, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -517,7 +515,7 @@ private fun StatsRow(
     } else "00:00"
     Row(
         Modifier
-            .widthIn(max = 340.dp)
+            .widthIn(max = 460.dp)
             .fillMaxWidth()
             .graphicsLayer {
                 this.alpha = alpha
@@ -555,24 +553,17 @@ private fun TrafficTile(traffic: Traffic, accent: Color, modifier: Modifier) {
     )
     Column(
         modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(scheme.surfaceVariant)
+            .tileFrame()
             // 2.2.18: нажатие — «Статистика» за месяц (Россия / зарубеж).
             .clickable { TrafficStatsUi.open.value = true }
-            .padding(vertical = 5.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(0.dp),
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("Трафик", fontSize = 10.sp, color = scheme.onSurfaceVariant)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy((-3).dp)) {
-                FlowArrow(down = true, active = traffic.downActive, accent = accent, drift = drift)
-                FlowArrow(down = false, active = traffic.upActive, accent = accent, drift = drift)
-            }
-            Text(
-                total?.let { formatMb(it) } ?: "—",
-                fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface, maxLines = 1,
-            )
+        Text("Трафик", fontSize = 12.sp, color = scheme.onSurfaceVariant)
+        TileValue(total?.let { formatMb(it) } ?: "—")
+        Row(horizontalArrangement = Arrangement.spacedBy((-3).dp)) {
+            FlowArrow(down = true, active = traffic.downActive, accent = accent, drift = drift)
+            FlowArrow(down = false, active = traffic.upActive, accent = accent, drift = drift)
         }
     }
 }
@@ -603,17 +594,34 @@ private fun StatTile(label: String, value: String, dot: Color?, modifier: Modifi
     val scheme = MaterialTheme.colorScheme
     Column(
         modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(scheme.surfaceVariant)
+            .tileFrame()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(vertical = 5.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(0.dp),
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(label, fontSize = 10.sp, color = scheme.onSurfaceVariant)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (dot != null) Box(Modifier.size(7.dp).background(dot, CircleShape))
-            Text(value, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface, maxLines = 1)
+        Text(label, fontSize = 12.sp, color = scheme.onSurfaceVariant)
+        TileValue(value)
+        Box(Modifier.height(15.dp), contentAlignment = Alignment.CenterStart) {
+            if (dot != null) Box(Modifier.size(8.dp).background(dot, CircleShape))
         }
+    }
+}
+
+/** 2.2.23 tile: card fill with a thin edge. */
+@Composable
+private fun Modifier.tileFrame(): Modifier {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(18.dp)
+    return clip(shape).background(scheme.surface).border(1.dp, scheme.outlineVariant, shape)
+}
+
+/** Big number with a small unit: «42 мс» → «42» + «мс». */
+@Composable
+private fun TileValue(text: String) {
+    val scheme = MaterialTheme.colorScheme
+    val cut = text.lastIndexOf(' ')
+    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(if (cut > 0) text.substring(0, cut) else text, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = scheme.onSurface, maxLines = 1)
+        if (cut > 0) Text(text.substring(cut + 1), fontSize = 12.sp, color = scheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(bottom = 3.dp))
     }
 }

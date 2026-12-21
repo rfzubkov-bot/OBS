@@ -5,6 +5,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -253,15 +254,14 @@ fun AppsScreen(settingsStore: SettingsStore) {
                 item(key = "ru-direct") {
                     val ruDirect by settingsStore.ruDirect.collectAsStateWithLifecycle(true)
                     val ruCount = remember { runCatching { com.wdtt.client.RuDirect.domains(context).size }.getOrDefault(0) }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(Modifier.ruleCard(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         ArdttSwitchRow(
                             title = "Российские сервисы напрямую",
                             checked = ruDirect,
                             onCheckedChange = { on -> scope.launch { settingsStore.saveRuDirect(on); if (on) com.wdtt.client.RuDirect.refreshInBackground(context) } },
                         )
                         Text(
-                            "Банки, Госуслуги, маркетплейсы, ВК, Яндекс — всего $ruCount сайтов — открываются мимо туннеля, " +
-                                "даже в приложениях, которые идут через VPN.",
+                            "Банки, Госуслуги, маркетплейсы, ВК и Яндекс — всего $ruCount сайтов — открываются мимо туннеля.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -269,16 +269,14 @@ fun AppsScreen(settingsStore: SettingsStore) {
                 }
                 item(key = "blocked-only") {
                     val blockedOnly by settingsStore.blockedOnly.collectAsStateWithLifecycle(false)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(Modifier.ruleCard(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         ArdttSwitchRow(
                             title = "Через туннель только заблокированное",
                             checked = blockedOnly,
                             onCheckedChange = { on -> scope.launch { settingsStore.saveBlockedOnly(on) } },
                         )
                         Text(
-                            "Instagram, YouTube, X, Discord и другие заблокированные сервисы идут через туннель, " +
-                                "остальные сайты — напрямую, на полной скорости. При белых списках OBS сам пускает " +
-                                "через туннель всё, а когда их снимут — снова только заблокированное. " +
+                            "Остальные сайты открываются напрямую, на полной скорости.\n" +
                                 "Действует со следующего подключения.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -288,14 +286,14 @@ fun AppsScreen(settingsStore: SettingsStore) {
                 // 2.2.15: «Напрямую, когда можно» — теперь канал «Прямой» в настройках («Канал входа»).
                 item(key = "block-quic") {
                     val blockQuic by settingsStore.blockQuic.collectAsStateWithLifecycle(true)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(Modifier.ruleCard(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         ArdttSwitchRow(
                             title = "Ускорять видео",
                             checked = blockQuic,
                             onCheckedChange = { on -> scope.launch { settingsStore.saveBlockQuic(on) } },
                         )
                         Text(
-                            "YouTube, Instagram и сайты Google переходят с QUIC на TCP — так сервер разгоняет их лучше. " +
+                            "YouTube, Instagram и сайты Google открываются быстрее.\n" +
                                 "Действует со следующего подключения.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -558,4 +556,17 @@ private fun loadApps(context: Context): List<AppItem> {
             )
         }
         .toList()
+}
+
+/** 2.2.23: a bypass rule sits in its own card. */
+@Composable
+private fun Modifier.ruleCard(): Modifier {
+    val scheme = MaterialTheme.colorScheme
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
+    return this
+        .fillMaxWidth()
+        .clip(shape)
+        .background(scheme.surface)
+        .border(1.dp, scheme.outlineVariant, shape)
+        .padding(horizontal = 14.dp, vertical = 10.dp)
 }

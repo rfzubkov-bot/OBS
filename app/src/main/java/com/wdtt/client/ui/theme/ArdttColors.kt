@@ -14,7 +14,7 @@ import androidx.compose.ui.graphics.lerp
  */
 object ArdttColors {
     /** Chip / pill fill. Dark enough for white [onConnected] labels. Not status text. */
-    val Connected = Color(0xFF1B7A32)
+    val Connected = Color(0xFF4F6B12)
 
     /** Chip / pill fill for degraded state. White [onWarning] labels only. */
     val Warning = Color(0xFFB35C00)
@@ -23,12 +23,12 @@ object ArdttColors {
     val OnWarning = Color(0xFFFFFFFF)
 
     /** Status *text* on a light surface (≥ 4.5:1 on FAFCFF / E8EFF8). */
-    val ConnectedOnLight = Color(0xFF146C2E)
+    val ConnectedOnLight = Color(0xFF4F6B12)
     val WarningOnLight = Color(0xFF9A4500)
 
     /** Status *text* on a dark surface (≥ 4.5:1 on 0F1722 / 233141). */
-    val ConnectedOnDark = Color(0xFF7EE2A0)
-    val WarningOnDark = Color(0xFFFFC56B)
+    val ConnectedOnDark = Color(0xFFB8E05A)
+    val WarningOnDark = Color(0xFFF2B53A)
 
     fun connectedForeground(dark: Boolean): Color = if (dark) ConnectedOnDark else ConnectedOnLight
 
@@ -39,7 +39,7 @@ object ArdttColors {
      * Brighter than [Connected]: it sits on translucent shell over a photo,
      * not on a card, and is never used as text.
      */
-    val SessionLit = Color(0xFF35C759)
+    val SessionLit = Color(0xFFB8E05A)
 
     /** Telemetry recording frame and card contour. Bright so it reads on dark chrome. */
     val Recording = Color(0xFFFF3B30)
@@ -76,68 +76,82 @@ object ArdttColors {
     val TerminalCounter = Color(0xFF1E88E5)
 }
 
-/** Light — soft sky-blue defaults. */
+/** Light — neutral greys with an olive accent (2.2.23 style). */
 val ArdttLightColorScheme = lightColorScheme(
-    primary = Color(0xFF1565C0),
+    primary = Color(0xFF4F6B12),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD6E6F8),
-    onPrimaryContainer = Color(0xFF0A2F57),
-    secondary = Color(0xFF3D5A78),
+    primaryContainer = Color(0xFFDDEFB5),
+    onPrimaryContainer = Color(0xFF1B2605),
+    secondary = Color(0xFF5B6357),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE7F1FF),
-    onSecondaryContainer = Color(0xFF1A3654),
-    tertiary = Color(0xFF0E6B8A),
+    secondaryContainer = Color(0xFFE6EAE1),
+    onSecondaryContainer = Color(0xFF1F241D),
+    tertiary = Color(0xFF8A5A00),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFD4EEF7),
-    onTertiaryContainer = Color(0xFF063445),
-    background = Color(0xFFF3F8FF),
-    onBackground = Color(0xFF1C1B1A),
-    surface = Color(0xFFFAFCFF),
-    onSurface = Color(0xFF1C1B1A),
-    surfaceVariant = Color(0xFFE8EFF8),
-    onSurfaceVariant = Color(0xFF3A4A5F),
-    outline = Color(0xFF6B7F96),
-    outlineVariant = Color(0xFFD2DDEC),
+    tertiaryContainer = Color(0xFFFFE3B0),
+    onTertiaryContainer = Color(0xFF2C1C00),
+    background = Color(0xFFF4F6F1),
+    onBackground = Color(0xFF161816),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF161816),
+    surfaceVariant = Color(0xFFEBEEE7),
+    onSurfaceVariant = Color(0xFF4E564B),
+    outline = Color(0xFF7A8276),
+    outlineVariant = Color(0xFFDCE0D7),
     error = Color(0xFFBA1A1A),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFFDAD6),
     onErrorContainer = Color(0xFF410002),
-    inverseSurface = Color(0xFF232A33),
-    inverseOnSurface = Color(0xFFE9F1FB),
-    inversePrimary = Color(0xFFA8D0FF),
-    surfaceTint = Color(0xFF1565C0),
+    inverseSurface = Color(0xFF161816),
+    inverseOnSurface = Color(0xFFF2F4EF),
+    inversePrimary = Color(0xFFB8E05A),
+    surfaceTint = Color(0xFF4F6B12),
+    surfaceDim = Color(0xFFE2E5DE),
+    surfaceBright = Color(0xFFFFFFFF),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF8F9F5),
+    surfaceContainer = Color(0xFFF1F3EE),
+    surfaceContainerHigh = Color(0xFFEBEEE7),
+    surfaceContainerHighest = Color(0xFFE4E8E0),
 )
 
-/** Dark — blue-toned contrast palette. */
+/** Dark — near-black greys with a lime accent and amber support (2.2.23 style). */
 val ArdttDarkColorScheme = darkColorScheme(
-    primary = Color(0xFFA8D0FF),
-    onPrimary = Color(0xFF0B355D),
-    primaryContainer = Color(0xFF1B4A75),
-    onPrimaryContainer = Color(0xFFD9EBFF),
-    secondary = Color(0xFFB5CBE6),
-    onSecondary = Color(0xFF223955),
-    secondaryContainer = Color(0xFF334A67),
-    onSecondaryContainer = Color(0xFFE2EDFB),
-    tertiary = Color(0xFFA8DFFF),
-    onTertiary = Color(0xFF153450),
-    tertiaryContainer = Color(0xFF24506E),
-    onTertiaryContainer = Color(0xFFD8F0FF),
-    background = Color(0xFF0F1722),
-    onBackground = Color(0xFFE5EDF8),
-    surface = Color(0xFF16202C),
-    onSurface = Color(0xFFE5EDF8),
-    surfaceVariant = Color(0xFF233141),
-    onSurfaceVariant = Color(0xFFB9C9DB),
-    outline = Color(0xFF7F95AF),
-    outlineVariant = Color(0xFF374B63),
+    primary = Color(0xFFB8E05A),
+    onPrimary = Color(0xFF10140A),
+    primaryContainer = Color(0xFF2A3A12),
+    onPrimaryContainer = Color(0xFFD9F0A8),
+    secondary = Color(0xFFA3AB9F),
+    onSecondary = Color(0xFF10140A),
+    secondaryContainer = Color(0xFF1F231F),
+    onSecondaryContainer = Color(0xFFE4E8E0),
+    tertiary = Color(0xFFF2B53A),
+    onTertiary = Color(0xFF1A1204),
+    tertiaryContainer = Color(0xFF3A2C0E),
+    onTertiaryContainer = Color(0xFFFFE0A3),
+    background = Color(0xFF0E100E),
+    onBackground = Color(0xFFF2F4EF),
+    surface = Color(0xFF161816),
+    onSurface = Color(0xFFF2F4EF),
+    surfaceVariant = Color(0xFF1F231F),
+    onSurfaceVariant = Color(0xFFA3AB9F),
+    outline = Color(0xFF4A514A),
+    outlineVariant = Color(0xFF262A26),
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
     onErrorContainer = Color(0xFFFFDAD6),
-    inverseSurface = Color(0xFFE5EDF8),
-    inverseOnSurface = Color(0xFF1A2431),
-    inversePrimary = Color(0xFF4A90E2),
-    surfaceTint = Color(0xFFA8D0FF),
+    inverseSurface = Color(0xFFF2F4EF),
+    inverseOnSurface = Color(0xFF161816),
+    inversePrimary = Color(0xFF4F6B12),
+    surfaceTint = Color(0xFFB8E05A),
+    surfaceDim = Color(0xFF0E100E),
+    surfaceBright = Color(0xFF2A2E2A),
+    surfaceContainerLowest = Color(0xFF0A0C0A),
+    surfaceContainerLow = Color(0xFF121412),
+    surfaceContainer = Color(0xFF161816),
+    surfaceContainerHigh = Color(0xFF1B1E1B),
+    surfaceContainerHighest = Color(0xFF222622),
 )
 
 /** Blend factors used when the illustrated wallpaper drives the palette. */

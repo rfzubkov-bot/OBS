@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
@@ -111,6 +113,7 @@ fun PowerCard(
     // Home screen: only the level name and the slider, no label or description.
     compact: Boolean = false,
 ) {
+    if (compact) { PowerCapsules(level, locked, onLevelChange, modifier, pos); return }
     val colors = levelColors(level)
     val scheme = MaterialTheme.colorScheme
     val k = ((pos.value - 0.5f) * 2f).coerceIn(0f, 1f)
@@ -185,6 +188,81 @@ fun PowerCard(
             }
         }
     }
+}
+
+/**
+ * 2.2.23 home card: «Мощность» with the level name, and three capsules.
+ * The level can change at any time; a running tunnel restarts its streams.
+ */
+@Composable
+private fun PowerCapsules(
+    level: PowerLevel,
+    locked: Boolean,
+    onLevelChange: (PowerLevel) -> Unit,
+    modifier: Modifier,
+    pos: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
+    LaunchedEffect(level) { if (pos.targetValue != level.ordinal / 2f) pos.animateTo(level.ordinal / 2f, tween(260)) }
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(scheme.surface)
+            .border(1.dp, scheme.outlineVariant, shape)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Мощность", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = scheme.onSurface, modifier = Modifier.weight(1f))
+            Text(level.title, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = scheme.primary)
+        }
+        androidx.compose.foundation.layout.Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(50))
+                .background(scheme.surfaceContainerHigh)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            PowerLevel.entries.forEach { l ->
+                val selected = l == level
+                val bg by androidx.compose.animation.animateColorAsState(if (selected) scheme.primary else Color.Transparent, label = "cap")
+                val fg by androidx.compose.animation.animateColorAsState(if (selected) scheme.onPrimary else scheme.onSurfaceVariant, label = "capText")
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(bg)
+                        .selectable(
+                            selected = selected,
+                            enabled = !locked,
+                            role = androidx.compose.ui.semantics.Role.Tab,
+                        ) {
+                            if (!selected) {
+                                haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
+                                scope.launch { pos.animateTo(l.ordinal / 2f, tween(260)) }
+                                onLevelChange(l)
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(l.short, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = fg, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** Capsule label: the long names do not fit a third of the card. */
+private val PowerLevel.short: String get() = when (this) {
+    PowerLevel.Stable -> "Стабильный"
+    PowerLevel.Balanced -> "Баланс"
+    PowerLevel.Maximum -> "Максимум"
 }
 
 /**

@@ -52,10 +52,10 @@ object ArdttSectionCardDefaults {
 fun sectionCardContourBorder(
     alpha: Float = ArdttSectionCardDefaults.ContourAlpha,
     width: Dp = ArdttSectionCardDefaults.ContourWidth,
-): BorderStroke = ArdttSectionCardDefaults.contourBorder(
-    primary = MaterialTheme.colorScheme.primary,
-    alpha = alpha,
-    width = width,
+): BorderStroke = BorderStroke(
+    // 2.2.23: thin neutral edge instead of the tinted contour; width/alpha only for a custom edge.
+    if (width == ArdttSectionCardDefaults.ContourWidth) ArdttSize.Border else width,
+    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (alpha == ArdttSectionCardDefaults.ContourAlpha) 1f else alpha),
 )
 
 /**

@@ -35,12 +35,8 @@ fun illustratedBackdropActive(): Boolean = LocalIllustratedBackdrop.current
 /** Title / primary label. Chrome sits on an opaque scrim — use the scheme, not a forced light color. */
 @Composable
 @ReadOnlyComposable
-fun backdropTitleColor(): Color =
-    if (illustratedBackdropActive()) {
-        MaterialTheme.colorScheme.onSurface
-    } else {
-        MaterialTheme.colorScheme.primary
-    }
+// 2.2.23: titles are plain text colour, the accent is kept for controls.
+fun backdropTitleColor(): Color = MaterialTheme.colorScheme.onBackground
 
 /** Secondary label on chrome / cards. */
 @Composable

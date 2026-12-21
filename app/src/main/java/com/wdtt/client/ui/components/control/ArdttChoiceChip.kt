@@ -29,8 +29,6 @@ import com.wdtt.client.ui.theme.ArdttShapes
 import com.wdtt.client.ui.theme.ArdttSize
 import com.wdtt.client.ui.theme.ArdttSpacing
 import com.wdtt.client.ui.theme.ArdttSurface
-import com.wdtt.client.ui.theme.isDarkSurface
-import com.wdtt.client.ui.theme.selectedControlContainer
 
 /** One option of a segmented control. */
 data class ArdttChoice<T>(
@@ -46,9 +44,6 @@ data class ArdttChoice<T>(
 
 private object ChoiceChipDefaults {
     /** Selected fill alpha over dark chrome. */
-    const val SelectedFillAlphaDark = ArdttAlpha.Outline
-    const val SelectedBorderAlphaDark = 0.35f
-    const val SelectedBorderAlphaLight = 0.25f
     const val UnselectedBorderAlpha = 0.45f
     const val DimmedBorderAlpha = ArdttAlpha.Outline
     val ContentPadding = PaddingValues(horizontal = ArdttSpacing.Medium)
@@ -123,10 +118,10 @@ fun ArdttChoiceChip(
             onClick = tapped,
             enabled = enabled,
             modifier = sizeModifier,
-            shape = ArdttShapes.Chip,
+            shape = ArdttShapes.Pill,
             border = BorderStroke(
                 ArdttSize.Border,
-                colors.outline.copy(
+                colors.outlineVariant.copy(
                     alpha = if (dimmed) {
                         ChoiceChipDefaults.DimmedBorderAlpha
                     } else {
@@ -148,7 +143,6 @@ fun ArdttChoiceChip(
         return
     }
 
-    val dark = isDarkSurface()
     // Accent fills come from the caller (path colors); the label color is
     // derived from the actual fill, never assumed white.
     val accentContent = selectedContainer?.let { ArdttSurface.contentColorOn(it) }
@@ -156,7 +150,7 @@ fun ArdttChoiceChip(
         onClick = onClick,
         enabled = enabled,
         modifier = sizeModifier,
-        shape = ArdttShapes.Chip,
+        shape = ArdttShapes.Pill,
         colors = if (selectedContainer != null && accentContent != null) {
             ButtonDefaults.buttonColors(
                 containerColor = selectedContainer,
@@ -165,26 +159,11 @@ fun ArdttChoiceChip(
                 disabledContentColor = accentContent.copy(alpha = ArdttAlpha.Subtle),
             )
         } else {
+            // 2.2.23: the selected capsule is filled with the accent.
             ButtonDefaults.buttonColors(
-                containerColor = selectedControlContainer(
-                    darkAlpha = ChoiceChipDefaults.SelectedFillAlphaDark,
-                ),
-                contentColor = colors.primary,
+                containerColor = colors.primary,
+                contentColor = colors.onPrimary,
             )
-        },
-        border = if (selectedContainer == null) {
-            BorderStroke(
-                ArdttSize.Border,
-                colors.primary.copy(
-                    alpha = if (dark) {
-                        ChoiceChipDefaults.SelectedBorderAlphaDark
-                    } else {
-                        ChoiceChipDefaults.SelectedBorderAlphaLight
-                    },
-                ),
-            )
-        } else {
-            null
         },
         contentPadding = ChoiceChipDefaults.ContentPadding,
     ) {

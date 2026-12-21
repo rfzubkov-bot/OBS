@@ -1,7 +1,6 @@
 package com.wdtt.client.ui.home
 
 import android.provider.Settings
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -34,26 +33,10 @@ internal data class LevelColors(
 
 @Composable
 internal fun levelColors(level: PowerLevel): LevelColors {
-    val dark = isSystemInDarkTheme() || MaterialTheme.colorScheme.background.luminanceIsDark()
-    val neon = if (dark) Neon.Dark else Neon.Light
-    return when (level) {
-        // Stable is the calm blue of the theme, balanced is green.
-        PowerLevel.Stable -> LevelColors(
-            MaterialTheme.colorScheme.primary,
-            MaterialTheme.colorScheme.onPrimary,
-            MaterialTheme.colorScheme.primaryContainer,
-            neon,
-        )
-        PowerLevel.Balanced -> if (dark) {
-            LevelColors(Color(0xFF4ADE80), Color(0xFF08131F), Color(0xFF173A26), neon)
-        } else {
-            LevelColors(Color(0xFF1B9E45), Color.White, Color(0xFFD3F2DD), neon)
-        }
-        PowerLevel.Maximum -> LevelColors(neon[1], Neon.NightText, Neon.Night, neon)
-    }
+    // 2.2.23: one accent for every level, the level is named in the capsules.
+    val c = MaterialTheme.colorScheme
+    return LevelColors(c.primary, c.onPrimary, c.primaryContainer, List(4) { c.primary })
 }
-
-private fun Color.luminanceIsDark(): Boolean = (0.299f * red + 0.587f * green + 0.114f * blue) < 0.5f
 
 /** Ping quality colors, shared by the home chip, the stats tile and the profile sheet. */
 internal object PingColors {
