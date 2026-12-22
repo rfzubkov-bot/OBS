@@ -306,7 +306,7 @@ fun ConnectButton(
                 .scale(press)
                 .shadow((14f * onF * (1f - k)).dp, CircleShape, ambientColor = accent, spotColor = accent)
                 .background(core, CircleShape)
-                .border(2.dp, accent.copy(alpha = 0.35f * (1f - onF) * (1f - k)), CircleShape)
+                .border(2.dp, accent.copy(alpha = 0.8f * (1f - onF) * (1f - k)), CircleShape)
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick)
                 .semantics { contentDescription = label },
             contentAlignment = Alignment.Center,

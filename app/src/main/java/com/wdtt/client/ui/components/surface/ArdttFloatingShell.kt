@@ -18,7 +18,6 @@ import com.wdtt.client.ui.theme.isDarkSurface
  */
 object ArdttFloatingShell {
     /** Border alpha over dark chrome. */
-    private const val BorderAlphaDark = 0.42f
 
     @Composable
     @ReadOnlyComposable
@@ -33,15 +32,8 @@ object ArdttFloatingShell {
 
     @Composable
     @ReadOnlyComposable
-    fun shellBorder(): BorderStroke {
-        val colors = MaterialTheme.colorScheme
-        val stroke = if (isDarkSurface()) {
-            colors.outlineVariant.copy(alpha = BorderAlphaDark)
-        } else {
-            colors.outline.copy(alpha = ArdttAlpha.Contour)
-        }
-        return BorderStroke(ArdttSize.Border, stroke)
-    }
+    fun shellBorder(): BorderStroke =
+        BorderStroke(ArdttSize.Border, MaterialTheme.colorScheme.outline)
 
     /**
      * Glass sticky buttons keep the semantic hue (primary, stop, warning).

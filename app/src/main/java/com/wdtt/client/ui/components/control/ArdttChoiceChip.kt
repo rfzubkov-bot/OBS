@@ -44,7 +44,7 @@ data class ArdttChoice<T>(
 
 private object ChoiceChipDefaults {
     /** Selected fill alpha over dark chrome. */
-    const val UnselectedBorderAlpha = 0.45f
+    const val UnselectedBorderAlpha = 1f
     const val DimmedBorderAlpha = ArdttAlpha.Outline
     val ContentPadding = PaddingValues(horizontal = ArdttSpacing.Medium)
 }
@@ -121,7 +121,7 @@ fun ArdttChoiceChip(
             shape = ArdttShapes.Pill,
             border = BorderStroke(
                 ArdttSize.Border,
-                colors.outlineVariant.copy(
+                colors.outline.copy(
                     alpha = if (dimmed) {
                         ChoiceChipDefaults.DimmedBorderAlpha
                     } else {

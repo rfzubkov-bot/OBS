@@ -214,6 +214,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
                 variant = com.wdtt.client.ui.components.control.ArdttButtonVariant.Icon,
                 onClick = { donateOpen = true },
             )
+            Spacer(Modifier.width(8.dp))
             com.wdtt.client.ui.components.control.ArdttButton(
                 icon = androidx.compose.material.icons.Icons.Outlined.Add,
                 contentDescription = "Добавить ключ",
@@ -413,7 +414,7 @@ private fun ProfileChip(name: String, value: String?, tone: SubscriptionTone, pi
         Modifier
             .clip(RoundedCornerShape(50))
             .background(bg)
-            .border(1.dp, scheme.outlineVariant, RoundedCornerShape(50))
+            .border(1.dp, scheme.outline, RoundedCornerShape(50))
             // Long press opens the connection log (it was on the removed «OBS» title).
             .combinedClickable(role = Role.Button, onClickLabel = "Открыть сведения о профиле", onLongClick = onLongClick, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -617,7 +618,7 @@ private fun StatTile(label: String, value: String, dot: Color?, modifier: Modifi
 private fun Modifier.tileFrame(): Modifier {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(18.dp)
-    return clip(shape).background(scheme.surface).border(1.dp, scheme.outlineVariant, shape)
+    return clip(shape).background(scheme.surface).border(1.dp, scheme.outline, shape)
 }
 
 /** Big number with a small unit: «42 мс» → «42» + «мс». */

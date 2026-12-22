@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.components.control
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -85,6 +86,8 @@ fun ArdttButton(
 ) {
     val scheme = MaterialTheme.colorScheme
     val minHeight = ardttButtonMinHeight(variant, size)
+    // 2.2.25: every button without a solid fill has a clear edge.
+    val edge = BorderStroke(ArdttSize.Border, scheme.outline.copy(alpha = if (enabled) 1f else 0.4f))
     val glassPrimary = floating && variant == ArdttButtonVariant.Primary
     val pair = buttonColors(
         variant = variant,
@@ -201,6 +204,7 @@ fun ArdttButton(
                 enabled = clickable,
                 modifier = sized,
                 shape = ArdttShapes.Control,
+                border = edge,
                 colors = ButtonDefaults.filledTonalButtonColors(
                     containerColor = pair.container,
                     contentColor = pair.content,
@@ -215,6 +219,7 @@ fun ArdttButton(
                 enabled = clickable,
                 modifier = sized,
                 shape = if (size == ArdttButtonSize.Compact) ArdttShapes.Icon else ArdttShapes.Control,
+                border = edge,
                 colors = ButtonDefaults.outlinedButtonColors(
                     contentColor = pair.content,
                     disabledContentColor = disabledPair.content,
@@ -240,6 +245,7 @@ fun ArdttButton(
                     modifier = sized
                         .size(iconMin)
                         .clip(ArdttShapes.Pill)
+                        .border(edge, ArdttShapes.Pill)
                         .clickable(enabled = clickable, onClick = onClick),
                     contentAlignment = Alignment.Center,
                 ) { content() }
@@ -247,10 +253,9 @@ fun ArdttButton(
                 IconButton(
                     onClick = onClick,
                     enabled = clickable,
-                    modifier = sized.defaultMinSize(
-                        minWidth = iconMin,
-                        minHeight = iconMin,
-                    ),
+                    modifier = sized
+                        .defaultMinSize(minWidth = iconMin, minHeight = iconMin)
+                        .border(edge, ArdttShapes.Pill),
                     colors = IconButtonDefaults.iconButtonColors(
                         contentColor = pair.content,
                         disabledContentColor = disabledPair.content,

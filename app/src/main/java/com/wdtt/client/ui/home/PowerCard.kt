@@ -238,6 +238,7 @@ private fun PowerCapsules(
                         .height(40.dp)
                         .clip(RoundedCornerShape(50))
                         .background(bg)
+                        .then(if (selected) Modifier else Modifier.border(1.dp, scheme.outline, RoundedCornerShape(50)))
                         .selectable(
                             selected = selected,
                             enabled = !locked,
