@@ -1,5 +1,7 @@
 package com.wdtt.client.ui.home
 
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.outlined.Add
@@ -503,10 +505,13 @@ private fun StatsRow(
 ) {
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(400), label = "stats")
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(visible) {
-        while (visible) {
-            now = System.currentTimeMillis()
-            delay(1000)
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (visible) {
+                now = System.currentTimeMillis()
+                delay(1000)
+            }
         }
     }
     val uptime = if (visible && sinceMs > 0) {

@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_surface">#FAFCFF</color>
-    <color name="widget_outline">#1A1565C0</color>
-    <color name="widget_text">#1C1B1A</color>
-    <color name="widget_muted">#3A4A5F</color>
-    <color name="widget_stable">#1565C0</color>
-    <color name="widget_balanced">#1B9E45</color>
+    <color name="widget_surface">#FFFFFF</color>
+    <color name="widget_outline">#1F1B7A7A</color>
+    <color name="widget_text">#262626</color>
+    <color name="widget_muted">#525656</color>
+    <color name="widget_stable">#1B7A7A</color>
+    <color name="widget_balanced">#1B7A7A</color>
     <color name="widget_on_level">#FFFFFF</color>
     <color name="widget_night">#0C1020</color>
     <color name="widget_night_text">#F4F7FF</color>
     <color name="widget_night_faint">#8C97B8</color>
-    <color name="widget_neon_1">#B026FF</color>
-    <color name="widget_neon_2">#00E5FF</color>
-    <color name="widget_neon_3">#FF2BD6</color>
-    <color name="widget_max_text">#8E24FF</color>
+    <color name="widget_neon_1">#1B7A7A</color>
+    <color name="widget_neon_2">#2A9696</color>
+    <color name="widget_neon_3">#145C5C</color>
+    <color name="widget_max_text">#1B7A7A</color>
 </resources>

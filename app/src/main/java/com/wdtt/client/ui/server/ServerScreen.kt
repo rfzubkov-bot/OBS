@@ -1,5 +1,7 @@
 package com.wdtt.client.ui.server
 
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wdtt.client.SettingsStore
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -530,8 +532,11 @@ private fun ServerSection(server: OwnServer, onRemoved: () -> Unit) {
             loading = false
         }
     }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(server.id, server.adminToken) {
-        while (true) { load(); delay(15_000) }
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) { load(); delay(15_000) }
+        }
     }
 
     if (reinstall) {

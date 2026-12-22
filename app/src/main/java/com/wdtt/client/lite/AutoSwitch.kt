@@ -139,9 +139,10 @@ object AutoSwitch {
             var lastDownChangeAt = 0L
             var settleUntil = 0L
             var lastTick = 0L
+            var idle = false // «Авто» выключен или туннель не нужен
             while (isActive) {
                 // 2.2.22: экран выключен — раз в 5 с, а не каждую секунду.
-                val tickMs = if (TunnelManager.statsSlow) 5_000L else 1_000L
+                val tickMs = if (!TunnelManager.statsSlow) 1_000L else if (idle) 30_000L else 5_000L
                 delay(tickMs)
                 // Монотонное время: оно не прыгает при смене часов. Если между тиками
                 // прошло много (система заморозила приложение), всё, что было до этого,
@@ -152,7 +153,8 @@ object AutoSwitch {
                 lastTick = now
                 val wanted = TunnelManager.running.value || TunnelManager.isConnecting.value ||
                     TunnelManager.isReconnecting.value
-                if (!wanted || !lite.autoSwitch.first()) {
+                idle = !wanted || !lite.autoSwitch.first()
+                if (idle) {
                     badSince = 0L; lastDown = null; continue
                 }
                 if (frozen) {

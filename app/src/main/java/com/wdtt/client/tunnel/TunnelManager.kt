@@ -1912,7 +1912,8 @@ object TunnelManager {
                     }
                 }
 
-                delay(5_000)
+                // 2.2.24: screen off — check three times less often.
+                delay(if (statsSlow) 15_000 else 5_000)
             }
         }
     }

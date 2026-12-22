@@ -1,6 +1,5 @@
 package com.wdtt.client.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -26,12 +25,15 @@ import org.robolectric.annotation.GraphicsMode
 class TabScreenshots {
     @get:Rule val compose = createComposeRule()
 
-    private fun shot(name: String, content: @Composable () -> Unit) {
+    private fun shot(name: String, arc: Boolean = false, content: @Composable () -> Unit) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ArdttTheme(themeMode = "dark") {
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { content() }
+                    Box(Modifier.fillMaxSize()) {
+                        com.wdtt.client.ui.components.layout.ArdttBackdrop(arc = arc)
+                        content()
+                    }
                 }
             }
         }
@@ -43,7 +45,7 @@ class TabScreenshots {
     @Test fun apps() = shot("apps") { com.wdtt.client.ui.apps.AppsScreen(SettingsStore(LocalContext.current)) }
     @Test fun profiles() = shot("profiles") { com.wdtt.client.ui.profiles.ProfilesScreen(SettingsStore(LocalContext.current)) }
     @Test fun server() = shot("server") { com.wdtt.client.ui.server.ServerScreen() }
-    @Test fun home() = shot("home") {
+    @Test fun home() = shot("home", arc = true) {
         com.wdtt.client.ui.home.HomeScreen(SettingsStore(LocalContext.current), onOpenProfiles = {})
     }
 }

@@ -1277,7 +1277,7 @@ class TunnelService : Service() {
                         if (widgetTick && pm?.isInteractive == true) TunnelWidgetProvider.refresh(applicationContext)
                     }
                     // 2.2.22: экран выключен — уведомление и проверки раз в 10 с, а не 2 с.
-                    delay(if (TunnelManager.statsSlow) 10_000L else 2000L)
+                    delay(if (TunnelManager.statsSlow) 20_000L else 2000L)
                 }
             } finally {
                 reconnectObserver.cancel()

@@ -67,11 +67,14 @@ object EnergyStats {
     private var job: Job? = null
     private var last: Counters? = null
     private var lastBattery: Int = -1
+    // 2.2.24: ticks by thread, to see in the log what wakes the app with the screen off.
+    private var lastThreads: Map<Int, Pair<String, Long>> = emptyMap()
 
     fun start(context: Context, scope: CoroutineScope) {
         if (job?.isActive == true) return
         val app = context.applicationContext
         last = counters()
+        lastThreads = threadTicks()
         lastBattery = battery(app).first
         job = scope.launch(Dispatchers.IO) {
             while (isActive) {
@@ -119,6 +122,9 @@ object EnergyStats {
             reconnects = (now.reconnects - prev.reconnects).coerceAtLeast(0L),
         )
         append(context, s)
+        val threads = threadTicks()
+        val top = topThreads(lastThreads, threads, tickHz())
+        lastThreads = threads
         val drop = if (lastBattery >= 0 && pct >= 0) lastBattery - pct else 0
         lastBattery = pct
         RawLog.add(
@@ -130,7 +136,8 @@ object EnergyStats {
                 " клиент ${"%.1f".format(Locale.US, s.goCpuMs * 100.0 / intervalMs)}%," +
                 " потоков ОС клиента ${s.goThreads}, переподключений ${s.reconnects})" +
                 ", ↓${mb(s.rxBytes)} ↑${mb(s.txBytes)} МБ" +
-                ", потоков ${s.workers}, ${"%.0f".format(Locale.US, temp)}°C"
+                ", потоков ${s.workers}, ${"%.0f".format(Locale.US, temp)}°C" +
+                if (top.isEmpty()) "" else "; нити приложения: $top"
         )
     }
 
@@ -151,8 +158,29 @@ object EnergyStats {
 
     /** CPU приложения и его Go-клиента (отдельный процесс libclient.so того же uid). */
     /** (CPU приложения мс, CPU Go-клиента мс, потоков ОС у Go-клиента). */
+    private fun tickHz(): Long =
+        runCatching { Os.sysconf(OsConstants._SC_CLK_TCK) }.getOrDefault(100L).coerceAtLeast(1L)
+
+    private fun threadTicks(): Map<Int, Pair<String, Long>> =
+        File("/proc/self/task").listFiles().orEmpty().mapNotNull { dir ->
+            val tid = dir.name.toIntOrNull() ?: return@mapNotNull null
+            val name = runCatching { File(dir, "comm").readText().trim() }.getOrNull() ?: return@mapNotNull null
+            tid to (name to procTicks(File(dir, "stat")))
+        }.toMap()
+
+    /** The four thread names that used the most CPU between two readings, «name 1200 мс». */
+    internal fun topThreads(
+        before: Map<Int, Pair<String, Long>>, after: Map<Int, Pair<String, Long>>, hz: Long,
+    ): String = after.entries
+        .groupBy({ it.value.first }) { (it.value.second - (before[it.key]?.second ?: 0L)).coerceAtLeast(0L) }
+        .map { (name, ticks) -> name to ticks.sum() * 1000L / hz }
+        .filter { it.second > 0L }
+        .sortedByDescending { it.second }
+        .take(4)
+        .joinToString(", ") { "${it.first} ${it.second} мс" }
+
     private fun cpuSplit(): Triple<Long, Long, Int> {
-        val tick = runCatching { Os.sysconf(OsConstants._SC_CLK_TCK) }.getOrDefault(100L).coerceAtLeast(1L)
+        val tick = tickHz()
         val appTicks = procTicks(File("/proc/self/stat"))
         var goTicks = 0L
         var goThreads = 0

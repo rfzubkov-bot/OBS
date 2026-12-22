@@ -111,7 +111,7 @@ internal object ArdttNavChrome {
 }
 
 /** Pale green of a thick glass edge. */
-private val GlassEdgeGreen = Color(0xFF8FD9B0)
+private val GlassEdgeGreen = Color(0xFF6FD0D0)
 
 private object NavBarDefaults {
     val GlassCorner = com.wdtt.client.ui.theme.ArdttRadius.Section

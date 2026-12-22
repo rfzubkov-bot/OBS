@@ -25,7 +25,7 @@ class CrashActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad * 3, pad, pad)
-            setBackgroundColor(Color.parseColor("#0F1722"))
+            setBackgroundColor(Color.parseColor("#333333"))
         }
         root.addView(TextView(this).apply {
             this.text = "Приложение было закрыто из-за ошибки"
@@ -35,7 +35,7 @@ class CrashActivity : Activity() {
         })
         root.addView(TextView(this).apply {
             this.text = "Нажмите «Скопировать» и отправьте текст разработчику."
-            setTextColor(Color.parseColor("#B9C9DB"))
+            setTextColor(Color.parseColor("#BDBDBD"))
             textSize = 14f
             setPadding(0, pad / 2, 0, pad)
         })

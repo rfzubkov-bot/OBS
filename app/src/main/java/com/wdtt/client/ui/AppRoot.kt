@@ -96,7 +96,7 @@ fun AppRoot(settingsStore: SettingsStore) {
     Box(Modifier.fillMaxSize()) {
         // Everything under the tab bar is recorded once per frame for the glass to refract.
         Box(Modifier.fillMaxSize().glassBackdropSource(backdrop)) {
-        ArdttBackdrop(modifier = Modifier.fillMaxSize())
+        ArdttBackdrop(modifier = Modifier.fillMaxSize(), arc = route == Routes.HOME)
         AnimatedContent(
             targetState = route,
             transitionSpec = { fadeIn() togetherWith fadeOut() },
