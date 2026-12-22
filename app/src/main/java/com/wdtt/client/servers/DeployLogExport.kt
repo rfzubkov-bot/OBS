@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -31,7 +32,8 @@ object DeployLogExport {
 
     private val secretRe = Regex("(?i)\\b(password|pass|token|pin)[=:]\\s*\\S+")
 
-    fun build(context: Context): String {
+    internal suspend fun build(context: Context, hide: HideAddresses? = null): String {
+        val addresses = hide ?: addresses(context)
         val version = runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull().orEmpty()
@@ -39,7 +41,7 @@ object DeployLogExport {
         val deploy = SshDeployer.progress.value.log.ifEmpty {
             persistentFile(context).takeIf { it.exists() }?.readLines().orEmpty()
         }
-        return buildString {
+        val text = buildString {
             appendLine("OBS $version · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine("Журнал сохранён: $now")
             appendLine()
@@ -53,6 +55,16 @@ object DeployLogExport {
             appendLine("===== Энергопотребление (сводка; точки — в файле OBS-energy) =====")
             appendLine(com.wdtt.client.lite.EnergyStats.summary(context))
         }.replace(secretRe) { m -> m.groupValues[1] + "=***" }
+        return addresses.apply(text)
+    }
+
+    /** Адреса своих серверов и профилей: в файлах вместо них метки. */
+    private suspend fun addresses(context: Context): HideAddresses {
+        val own = runCatching { OwnServerStore(context).all().map { it.host } }.getOrDefault(emptyList())
+        val peers = runCatching {
+            com.wdtt.client.ProfilesStore(context).profiles.first().map { it.peer.substringBeforeLast(':') }
+        }.getOrDefault(emptyList())
+        return HideAddresses(own + peers)
     }
 
     private fun stamp() = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
@@ -60,10 +72,12 @@ object DeployLogExport {
     /** Имя, MIME и содержимое каждого файла для отправки. */
     private suspend fun files(context: Context): List<Triple<String, String, String>> {
         val s = stamp()
+        // 2.2.26: одни метки адресов во всех файлах выгрузки.
+        val hide = addresses(context)
         return listOf(
-            Triple("OBS-log-$s.txt", "text/plain", build(context)),
+            Triple("OBS-log-$s.txt", "text/plain", build(context, hide)),
             Triple("OBS-energy-$s.csv", "text/csv", com.wdtt.client.lite.EnergyStats.csvReadable(context)),
-        ) + serverJournals(context, s)
+        ) + serverJournals(context, s, hide)
     }
 
     /**
@@ -83,7 +97,7 @@ object DeployLogExport {
         return mins.coerceIn(120, 720)
     }
 
-    private suspend fun serverJournals(context: Context, stamp: String): List<Triple<String, String, String>> {
+    private suspend fun serverJournals(context: Context, stamp: String, hide: HideAddresses): List<Triple<String, String, String>> {
         val servers = runCatching { OwnServerStore(context).all() }.getOrDefault(emptyList())
             .filter { it.host.isNotBlank() }
         val minutes = journalMinutes()
@@ -94,10 +108,10 @@ object DeployLogExport {
                     val text = withTimeoutOrNull(50_000) { SshDeployer.journal(server, minutes) }
                         ?.fold({ it }, { "Не удалось получить журнал: ${it.message ?: it.javaClass.simpleName}" })
                         ?: "Сервер не ответил за 50 с."
-                    val label = server.name.ifBlank { server.host }.replace(Regex("[^A-Za-z0-9А-Яа-яЁё._-]+"), "_").take(40)
+                    val label = hide.apply(server.name.ifBlank { server.host }).replace(Regex("[^A-Za-z0-9А-Яа-яЁё._-]+"), "_").take(40)
                     Triple(
                         "OBS-server-$label-$stamp.txt", "text/plain",
-                        ("Сервер ${server.name.ifBlank { server.host }} · служба ${server.serviceName} · последние $hoursLabel (за всё время журнала приложения; строки «WRAP OK» убраны, [СТАТ] — раз в минуту)\n\n" + text)
+                        hide.apply("Сервер ${server.name.ifBlank { server.host }} · служба ${server.serviceName} · последние $hoursLabel (за всё время журнала приложения; строки «WRAP OK» убраны, [СТАТ] — раз в минуту)\n\n" + text)
                             .replace(secretRe) { m -> m.groupValues[1] + "=***" },
                     )
                 }

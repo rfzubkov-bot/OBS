@@ -16,6 +16,7 @@ class WdttApplication : Application() {
         com.wdtt.client.lite.CrashLog.install(this)
         // The crash report process needs nothing else from the app.
         if (com.wdtt.client.lite.CrashLog.isCrashProcess(this)) return
+        com.wdtt.client.servers.SshDeployer.attach(this) // ключи серверов SSH и журнал установки
         com.wdtt.client.lite.RawLog.init(this)
         com.wdtt.client.lite.ExitReasons.logSinceLastStart(this)
         NotificationHelper.ensureTunnelChannel(this)

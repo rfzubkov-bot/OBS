@@ -34,8 +34,12 @@ object SshDeployer {
 
     /** Install log on disk (see DeployLogExport); set by [attach]. */
     @Volatile private var logFile: File? = null
+    @Volatile private var appContext: Context? = null
+
+    const val KEY_CHANGED = "Ключ сервера изменился. Подключение отменено."
 
     fun attach(context: Context) {
+        appContext = context.applicationContext
         if (logFile == null) logFile = DeployLogExport.persistentFile(context.applicationContext)
     }
 
@@ -67,6 +71,9 @@ object SshDeployer {
 
     private fun open(server: OwnServer): Session {
         val jsch = JSch()
+        // 2.2.26: ключ сервера запоминается; изменившийся отклоняется (см. HostKeys).
+        HostKeys.added.value = null
+        jsch.hostKeyRepository = HostKeys.of(requireNotNull(appContext))
         if (server.usesKey) {
             jsch.addIdentity(
                 "deploy-key",
@@ -78,12 +85,18 @@ object SshDeployer {
         val session = jsch.getSession(server.sshLogin.ifBlank { "root" }, server.host.trim(), server.sshPort)
         if (!server.usesKey) session.setPassword(server.sshPassword)
         session.setConfig(Properties().apply {
-            put("StrictHostKeyChecking", "no")
+            put("StrictHostKeyChecking", "yes")
             put("ServerAliveInterval", "10")
             put("ServerAliveCountMax", "6")
             put("PreferredAuthentications", if (server.usesKey) "publickey" else "password,keyboard-interactive")
         })
-        session.connect(20000)
+        try {
+            session.connect(20000)
+        } catch (e: com.jcraft.jsch.JSchException) {
+            if (e.message?.contains("HostKey", true) == true) throw java.io.IOException(KEY_CHANGED, e)
+            throw e
+        }
+        HostKeys.added.value?.let { log("Ключ сервера запомнен: ${it.second}") }
         return session
     }
 

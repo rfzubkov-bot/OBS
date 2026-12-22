@@ -155,6 +155,20 @@ fun ServerScreen() {
     var tab by remember { mutableStateOf("clients") }
     val progress by SshDeployer.progress.collectAsState()
     LaunchedEffect(Unit) { SshDeployer.attach(context) }
+    val changedKey by com.wdtt.client.servers.HostKeys.changed.collectAsState()
+    changedKey?.let { (host, fingerprint) ->
+        ArdttDialog(
+            title = "Ключ сервера изменился",
+            onDismissRequest = { com.wdtt.client.servers.HostKeys.changed.value = null },
+            confirmAction = ArdttDialogAction("Доверять новому ключу", onClick = {
+                com.wdtt.client.servers.HostKeys.of(context).forget(host)
+                com.wdtt.client.servers.HostKeys.changed.value = null
+            }),
+            dismissAction = ArdttDialogAction("Отмена", onClick = { com.wdtt.client.servers.HostKeys.changed.value = null }),
+        ) {
+            Text("Так бывает после переустановки VPS или при перехвате соединения.\nНовый ключ: $fingerprint\nПосле подтверждения повторите действие.")
+        }
+    }
 
     val list = servers
     val selected = list?.firstOrNull { it.id == selectedId } ?: list?.firstOrNull()

@@ -940,6 +940,7 @@ class TunnelService : Service() {
 
     /** Событий «сеть изменилась» с последней записи в журнал (склеиваем). */
     private var networkChangeEvents = 0
+    private val restartLimiter = com.wdtt.client.tunnel.RestartLimiter()
 
     private fun scheduleNetworkRecovery() {
         val pending = networkRecoveryJob?.isActive == true
@@ -980,6 +981,13 @@ class TunnelService : Service() {
      */
     private suspend fun performNetworkRecovery(reason: String, events: Int = 1) {
         if (!TunnelManager.running.value || isTunnelPaused || activeNetworks.isEmpty()) return
+        val wait = restartLimiter.waitMs(android.os.SystemClock.elapsedRealtime())
+        if (wait > 0L) {
+            TunnelManager.addNetworkLog("[СЕТЬ] Сеть меняется часто: перезапуск через ${wait / 1000} с.")
+            delay(wait)
+            if (!TunnelManager.running.value || isTunnelPaused || activeNetworks.isEmpty()) return
+        }
+        restartLimiter.note(android.os.SystemClock.elapsedRealtime())
         lastNetworkRecoveryAttemptMs = System.currentTimeMillis()
         updateNotification("Переподключение...")
         TunnelManager.addNetworkLog(
