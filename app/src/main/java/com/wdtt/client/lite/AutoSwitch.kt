@@ -196,6 +196,13 @@ object AutoSwitch {
                 // Проверка сервера ещё идёт — ждём её вывода, не переключаем вслепую.
                 if (now < checkPendingUntil) continue
 
+                // 2.2.27: без интернета профиль не меняем — новый запуск не найдёт DNS и
+                // туннель остановится совсем (журнал 23.12, 16:57).
+                if (!InternetCheck.direct()) {
+                    holdUntil = android.os.SystemClock.elapsedRealtime() + NO_NET_HOLD_MS
+                    TunnelManager.addNetworkLog("[АВТО] Интернета нет — профиль не переключаю")
+                    badSince = 0L; continue
+                }
                 val next = nextProfile(app) ?: run { badSince = 0L; continue }
                 TunnelManager.addNetworkLog("[АВТО] Профиль не работает ${BAD_FOR_MS / 1000} с — переключаюсь на «${next.second}»")
                 if (currentId.isNotBlank()) {
