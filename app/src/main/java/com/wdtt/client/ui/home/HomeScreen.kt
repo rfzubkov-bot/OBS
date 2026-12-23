@@ -76,6 +76,7 @@ import com.wdtt.client.ProfilesStore
 import com.wdtt.client.SettingsStore
 import com.wdtt.client.TunnelManager
 import com.wdtt.client.lite.LiteSettings
+import com.wdtt.client.lite.AutoPower
 import com.wdtt.client.lite.PowerLevel
 import com.wdtt.client.lite.SubscriptionText
 import com.wdtt.client.lite.SubscriptionTone
@@ -128,6 +129,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
     // colors at once instead of sliding over from the default level.
     val levelLoaded by lite.powerLevel.collectAsStateWithLifecycle(null)
     val level = levelLoaded ?: PowerLevel.Default
+    val powerAuto by lite.powerAuto.collectAsStateWithLifecycle(false)
     // Slider thumb position, shared by the power card and the connect button.
     val powerPos = remember(levelLoaded != null) { androidx.compose.animation.core.Animatable(level.ordinal / 2f) }
     val warnDays by lite.warnDays.collectAsStateWithLifecycle(LiteSettings.DEFAULT_WARN_DAYS)
@@ -290,6 +292,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
             locked = false,
             onLevelChange = { new ->
                 scope.launch {
+                    lite.savePowerAuto(false)
                     lite.savePowerLevel(new)
                     // Connected: the streams restart with the new power, the VPN stays up.
                     if (running) {
@@ -302,6 +305,13 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
             pos = powerPos,
             compact = true,
             onCoffee = { donateOpen = true },
+            auto = powerAuto,
+            onAutoChange = { on ->
+                scope.launch {
+                    lite.savePowerAuto(on)
+                    AutoPower.apply(context)
+                }
+            },
         )
     }
 

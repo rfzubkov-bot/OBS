@@ -1,5 +1,7 @@
 package com.wdtt.client.ui.home
 
+import androidx.compose.foundation.selection.toggleable
+
 import androidx.compose.material.icons.outlined.LocalCafe
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.AnimatedContent
@@ -116,8 +118,11 @@ fun PowerCard(
     compact: Boolean = false,
     // 2.2.28: кружка кофе переехала из шапки главного экрана в эту карточку.
     onCoffee: (() -> Unit)? = null,
+    // 2.2.29: «Авто» — уровень выбирает приложение; выбор капсулы его выключает.
+    auto: Boolean = false,
+    onAutoChange: ((Boolean) -> Unit)? = null,
 ) {
-    if (compact) { PowerCapsules(level, locked, onLevelChange, modifier, pos, onCoffee); return }
+    if (compact) { PowerCapsules(level, locked, onLevelChange, modifier, pos, onCoffee, auto, onAutoChange); return }
     val colors = levelColors(level)
     val scheme = MaterialTheme.colorScheme
     val k = ((pos.value - 0.5f) * 2f).coerceIn(0f, 1f)
@@ -206,6 +211,8 @@ private fun PowerCapsules(
     modifier: Modifier,
     pos: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
     onCoffee: (() -> Unit)?,
+    auto: Boolean,
+    onAutoChange: ((Boolean) -> Unit)?,
 ) {
     val scheme = MaterialTheme.colorScheme
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -213,8 +220,10 @@ private fun PowerCapsules(
     LaunchedEffect(level) { if (pos.targetValue != level.ordinal / 2f) pos.animateTo(level.ordinal / 2f, tween(260)) }
     val currentLevel by rememberUpdatedState(level)
     val currentOnChange by rememberUpdatedState(onLevelChange)
+    val currentAuto by rememberUpdatedState(auto)
     fun choose(next: PowerLevel) {
-        if (next == currentLevel) return
+        // При «Авто» нажатие на текущий уровень закрепляет его.
+        if (next == currentLevel && !currentAuto) return
         haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
         scope.launch { pos.animateTo(next.ordinal / 2f, tween(260)) }
         currentOnChange(next)
@@ -231,7 +240,20 @@ private fun PowerCapsules(
     ) {
         androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Мощность", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = scheme.onSurface, modifier = Modifier.weight(1f))
-            Text(level.title, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = scheme.primary)
+            if (onAutoChange != null) {
+                Text(
+                    "Авто",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (auto) scheme.onPrimary else scheme.onSurface,
+                    modifier = Modifier
+                        .padding(start = 10.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (auto) scheme.primary else scheme.surface)
+                        .border(1.dp, if (auto) scheme.primary else scheme.outline, RoundedCornerShape(50))
+                        .toggleable(value = auto, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onAutoChange)
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                )
+            }
             if (onCoffee != null) {
                 Box(
                     Modifier

@@ -283,6 +283,10 @@ type directRoute struct {
 	// Смена оболочки прямого пути (RTP ↔ AmneziaWG), когда он молчит.
 	deadSince time.Time
 	flips     int
+	// Проверка, не ожил ли голый RTP, пока трафик идёт через AmneziaWG.
+	awgSince   time.Time
+	rtpProbes  int
+	probingRTP bool
 }
 
 func newDirectRoute(d *Dispatcher) *directRoute { return &directRoute{d: d} }
@@ -396,23 +400,52 @@ func (r *directRoute) step(now time.Time) {
 	}
 }
 
+// rtpProbeWait — сколько AmneziaWG работает до проверки голого RTP: 1 ч, 2, 4, 8.
+func rtpProbeWait(probes int) time.Duration {
+	return time.Hour << min(probes, 3)
+}
+
 // stepTransport: прямой путь долго без ответа — пробуем другую оболочку.
-// shortcut: пока AmneziaWG отвечает, на голый RTP не возвращаемся (до
-// перезапуска туннеля); добавить возврат, если AmneziaWG окажется медленнее.
+// Через AmneziaWG изредка проверяем, не ожил ли голый RTP (смена сети и так
+// перезапускает клиент и начинает с RTP).
 func (r *directRoute) stepTransport(now time.Time, healthy int) {
-	if healthy > 0 || awgOffer.Load() == nil {
+	if awgOffer.Load() == nil {
 		r.deadSince = time.Time{}
+		return
+	}
+	if healthy > 0 {
+		r.deadSince = time.Time{}
+		if !directViaAWG.Load() {
+			r.probingRTP, r.awgSince = false, time.Time{}
+		} else if r.awgSince.IsZero() {
+			r.awgSince = now
+		} else if now.Sub(r.awgSince) >= rtpProbeWait(r.rtpProbes) {
+			r.awgSince = time.Time{}
+			r.rtpProbes++
+			r.probingRTP = true
+			directViaAWG.Store(false)
+			r.directRTT.reset()
+			log.Printf("[МАРШРУТ] Проверяю обычный прямой путь")
+		}
 		return
 	}
 	if r.deadSince.IsZero() {
 		r.deadSince = now
 		return
 	}
-	if now.Sub(r.deadSince) < awgFlipWait(r.flips) {
+	wait := awgFlipWait(r.flips)
+	if r.probingRTP {
+		wait = awgFlipWait(0) // проверка не удалась — назад без удлинённой паузы
+	}
+	if now.Sub(r.deadSince) < wait {
 		return
 	}
-	r.deadSince = time.Time{}
-	r.flips++
+	r.deadSince, r.awgSince = time.Time{}, time.Time{}
+	if r.probingRTP {
+		r.probingRTP = false
+	} else {
+		r.flips++
+	}
 	viaAWG := !directViaAWG.Load()
 	directViaAWG.Store(viaAWG)
 	r.directRTT.reset()

@@ -1933,6 +1933,12 @@ object TunnelManager {
     @Volatile var lastRestartElapsedMs = 0L
         private set
 
+    /** Новая мощность без своего перезапуска: вызывающий перезапустит транспорт сам. */
+    fun presetWorkers(workers: Int) {
+        idleParked = false
+        currentParams = currentParams?.copy(workersPerHash = workers)
+    }
+
     fun changeWorkers(workers: Int) {
         // Выбор пользователя важнее экономии: урезание забываем.
         idleParked = false

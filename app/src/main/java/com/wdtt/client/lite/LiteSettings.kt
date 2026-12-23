@@ -34,6 +34,7 @@ class LiteSettings(context: Context) {
 
     companion object {
         private val POWER = intPreferencesKey("power_level")
+        private val POWER_AUTO = booleanPreferencesKey("power_auto")
         private val WARN_ENABLED = booleanPreferencesKey("expiry_warn_enabled")
         private val WARN_DAYS = intPreferencesKey("expiry_warn_days")
         private val CONNECT_ON_BOOT = booleanPreferencesKey("connect_on_boot")
@@ -132,6 +133,9 @@ class LiteSettings(context: Context) {
 
     val powerLevel: Flow<PowerLevel> = store.data.map { PowerLevel.fromIndex(it[POWER] ?: PowerLevel.Default.ordinal) }
     suspend fun savePowerLevel(level: PowerLevel) = store.edit { it[POWER] = level.ordinal }
+
+    val powerAuto: Flow<Boolean> = store.data.map { it[POWER_AUTO] ?: false }
+    suspend fun savePowerAuto(enabled: Boolean) = store.edit { it[POWER_AUTO] = enabled }
 
     val warnEnabled: Flow<Boolean> = store.data.map { it[WARN_ENABLED] ?: true }
     val warnDays: Flow<Int> = store.data.map { it[WARN_DAYS] ?: DEFAULT_WARN_DAYS }

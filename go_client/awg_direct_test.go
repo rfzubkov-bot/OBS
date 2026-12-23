@@ -91,3 +91,21 @@ func TestAWGFlipWaitBounded(t *testing.T) {
 		t.Fatal(awgFlipWait(0), awgFlipWait(100))
 	}
 }
+
+func TestRTPProbe(t *testing.T) {
+	awgOffer.Store(&awgConf{})
+	directViaAWG.Store(true)
+	defer func() { awgOffer.Store(nil); directViaAWG.Store(false) }()
+	r := &directRoute{}
+	t0 := time.Now()
+	r.stepTransport(t0, 1)
+	r.stepTransport(t0.Add(time.Hour), 1)
+	if directViaAWG.Load() {
+		t.Fatal("RTP не проверяется")
+	}
+	r.stepTransport(t0.Add(time.Hour+time.Second), 0)
+	r.stepTransport(t0.Add(time.Hour+17*time.Second), 0)
+	if !directViaAWG.Load() || r.flips != 0 || rtpProbeWait(r.rtpProbes) != 2*time.Hour {
+		t.Fatal(directViaAWG.Load(), r.flips, r.rtpProbes)
+	}
+}

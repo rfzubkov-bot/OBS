@@ -993,6 +993,7 @@ class TunnelService : Service() {
         TunnelManager.addNetworkLog(
             "[СЕТЬ] Новая сеть (${connectivityManager?.activeNetwork?.let { networkLabel(it) } ?: "сеть"}${if (events > 1) ", событий: $events" else ""}): перезапускаю транспорт, VPN остаётся."
         )
+        com.wdtt.client.lite.AutoPower.apply(this, reconnect = false)
         TunnelManager.restartTransport(reason, force = true)
     }
 
@@ -1062,6 +1063,14 @@ class TunnelService : Service() {
 
     private var powerSaveReceiver: BroadcastReceiver? = null
 
+    private val chargerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) = applyAutoPower()
+    }
+
+    private fun applyAutoPower() {
+        TunnelManager.scope.launch { com.wdtt.client.lite.AutoPower.apply(this@TunnelService) }
+    }
+
     /**
      * Энергосбережение Android (на vivo включается само при низком заряде)
      * замораживает фоновые приложения, VPN тоже. Пишем в журнал, когда оно
@@ -1080,9 +1089,16 @@ class TunnelService : Service() {
                         "[СИСТЕМА] Энергосбережение Android выключено (батарея $pct%)"
                     }
                 )
+                applyAutoPower()
             }
         }
         registerReceiver(powerSaveReceiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
+        registerReceiver(chargerReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(Intent.ACTION_BATTERY_LOW)
+            addAction(Intent.ACTION_BATTERY_OKAY)
+        })
     }
 
     /**
@@ -1505,6 +1521,7 @@ class TunnelService : Service() {
         noNetworkPauseJob?.cancel()
         screenStateReceiver?.let { unregisterReceiver(it) }
         powerSaveReceiver?.let { runCatching { unregisterReceiver(it) } }
+        runCatching { unregisterReceiver(chargerReceiver) }
         networkCallback?.let {
             connectivityManager?.unregisterNetworkCallback(it)
         }
