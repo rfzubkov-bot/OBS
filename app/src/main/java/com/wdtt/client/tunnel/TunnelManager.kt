@@ -1939,12 +1939,14 @@ object TunnelManager {
         currentParams = currentParams?.copy(workersPerHash = workers)
     }
 
-    fun changeWorkers(workers: Int) {
+    /** [force] — нажатие кнопки мощности: переподключаемся, даже если число потоков не изменилось. */
+    fun changeWorkers(workers: Int, force: Boolean = false) {
         // Выбор пользователя важнее экономии: урезание забываем.
         idleParked = false
         val p = currentParams ?: return
-        if (!running.value || p.workersPerHash == workers) return
-        if (powerChangeJob?.isActive != true) powerAppliedWorkers = p.workersPerHash
+        if (!running.value || (!force && p.workersPerHash == workers)) return
+        if (force) powerAppliedWorkers = -1
+        else if (powerChangeJob?.isActive != true) powerAppliedWorkers = p.workersPerHash
         currentParams = p.copy(workersPerHash = workers)
         // VLESS / VMess / Trojan / Shadowsocks: one Xray connection, no VK streams.
         if (com.wdtt.client.lite.ProxyLinks.isProxyLink(p.connectionPassword)) return

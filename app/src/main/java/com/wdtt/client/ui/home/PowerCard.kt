@@ -238,39 +238,47 @@ private fun PowerCapsules(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Мощность", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = scheme.onSurface, modifier = Modifier.weight(1f))
-            if (onAutoChange != null) {
-                Text(
-                    "Авто",
-                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (auto) scheme.onPrimary else scheme.onSurface,
-                    modifier = Modifier
-                        .padding(start = 10.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(if (auto) scheme.primary else scheme.surface)
-                        .border(1.dp, if (auto) scheme.primary else scheme.outline, RoundedCornerShape(50))
-                        .toggleable(value = auto, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onAutoChange)
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                )
+        // Три равные колонки, как у капсул ниже: «Авто» того же размера и стоит над «Максимумом».
+        androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Мощность", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = scheme.onSurface, maxLines = 1, modifier = Modifier.weight(1f))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                if (onCoffee != null) {
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(50))
+                            .border(1.dp, scheme.outline, RoundedCornerShape(50))
+                            .clickable(onClickLabel = "Угостить разработчика кофе", role = androidx.compose.ui.semantics.Role.Button, onClick = onCoffee),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        androidx.compose.material3.Icon(
+                            androidx.compose.material.icons.Icons.Outlined.LocalCafe,
+                            contentDescription = "Угостить разработчика кофе",
+                            tint = scheme.onSurface,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
             }
-            if (onCoffee != null) {
+            if (onAutoChange != null) {
                 Box(
                     Modifier
-                        .padding(start = 10.dp)
-                        .size(40.dp)
+                        .weight(1f)
+                        .height(40.dp)
                         .clip(RoundedCornerShape(50))
-                        .border(1.dp, scheme.outline, RoundedCornerShape(50))
-                        .clickable(onClickLabel = "Угостить разработчика кофе", role = androidx.compose.ui.semantics.Role.Button, onClick = onCoffee),
+                        .background(if (auto) scheme.primary else Color.Transparent)
+                        .then(if (auto) Modifier else Modifier.border(1.dp, scheme.outline, RoundedCornerShape(50)))
+                        .toggleable(value = auto, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onAutoChange),
                     contentAlignment = Alignment.Center,
                 ) {
-                    androidx.compose.material3.Icon(
-                        androidx.compose.material.icons.Icons.Outlined.LocalCafe,
-                        contentDescription = "Угостить разработчика кофе",
-                        tint = scheme.onSurface,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Text("Авто", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = if (auto) scheme.onPrimary else scheme.onSurfaceVariant, maxLines = 1)
                 }
+            } else {
+                Box(Modifier.weight(1f))
             }
         }
         androidx.compose.foundation.layout.Row(
@@ -298,7 +306,7 @@ private fun PowerCapsules(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             PowerLevel.entries.forEach { l ->
-                val selected = l == level
+                val selected = l == level && !auto
                 val bg by androidx.compose.animation.animateColorAsState(if (selected) scheme.primary else Color.Transparent, label = "cap")
                 val fg by androidx.compose.animation.animateColorAsState(if (selected) scheme.onPrimary else scheme.onSurfaceVariant, label = "capText")
                 Box(

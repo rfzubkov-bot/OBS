@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.components.control
 
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -102,6 +103,8 @@ fun ArdttChoiceChip(
 ) {
     val colors = MaterialTheme.colorScheme
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
+    // Один размер у всех кнопок выбора: длинная подпись переносится, а не мельчает.
+    val chipStyle = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 16.sp)
     val tapped = { if (!selected) haptics.perform(com.wdtt.client.ui.motion.Haptic.Tick); onClick() }
     // Announced as one option of a group («выбрано» / «не выбрано»), not as a
     // plain button whose state the user has to infer from the fill.
@@ -138,7 +141,7 @@ fun ArdttChoiceChip(
             ),
             contentPadding = ChoiceChipDefaults.ContentPadding,
         ) {
-            FitText(label, fontWeight = FontWeight.Medium)
+            FitText(label, style = chipStyle, maxLines = 2, fontWeight = FontWeight.Medium)
         }
         return
     }
@@ -169,6 +172,8 @@ fun ArdttChoiceChip(
     ) {
         FitText(
             label,
+            style = chipStyle,
+            maxLines = 2,
             fontWeight = FontWeight.SemiBold,
             color = if (dimmed) {
                 (accentContent ?: colors.primary).copy(alpha = ArdttAlpha.Subtle)

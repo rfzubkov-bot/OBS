@@ -297,7 +297,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
                     // Connected: the streams restart with the new power, the VPN stays up.
                     if (running) {
                         settingsStore.saveWorkersPerHash(new.workers)
-                        TunnelManager.changeWorkers(new.workers)
+                        TunnelManager.changeWorkers(new.workers, force = true)
                     }
                 }
             },
@@ -309,7 +309,8 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
             onAutoChange = { on ->
                 scope.launch {
                     lite.savePowerAuto(on)
-                    AutoPower.apply(context)
+                    AutoPower.apply(context, reconnect = false)
+                    if (running) TunnelManager.changeWorkers(lite.powerLevel.first().workers, force = true)
                 }
             },
         )
@@ -502,7 +503,7 @@ private data class Traffic(val downMb: Double?, val upMb: Double?, val downActiv
 
 /** Uptime, traffic, ping. Space is reserved even when hidden, so the screen does not jump. */
 @Composable
-private fun StatsRow(
+internal fun StatsRow(
     visible: Boolean, sinceMs: Long, traffic: Traffic, arrowColor: Color, ping: Long,
     onTime: () -> Unit = {}, onPing: () -> Unit = {},
 ) {
@@ -525,6 +526,7 @@ private fun StatsRow(
         Modifier
             .widthIn(max = 460.dp)
             .fillMaxWidth()
+            .padding(horizontal = 20.dp)
             .graphicsLayer {
                 this.alpha = alpha
                 translationY = (1f - alpha) * 10.dp.toPx()
@@ -564,8 +566,9 @@ private fun TrafficTile(traffic: Traffic, accent: Color, modifier: Modifier) {
             .tileFrame()
             // 2.2.18: нажатие — «Статистика» за месяц (Россия / зарубеж).
             .clickable { TrafficStatsUi.open.value = true }
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("Трафик", fontSize = 12.sp, color = scheme.onSurfaceVariant)
         TileValue(total?.let { formatMb(it) } ?: "—")
@@ -604,12 +607,13 @@ private fun StatTile(label: String, value: String, dot: Color?, modifier: Modifi
         modifier
             .tileFrame()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(label, fontSize = 12.sp, color = scheme.onSurfaceVariant)
         TileValue(value)
-        Box(Modifier.height(15.dp), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.height(15.dp), contentAlignment = Alignment.Center) {
             if (dot != null) Box(Modifier.size(8.dp).background(dot, CircleShape))
         }
     }
