@@ -503,7 +503,7 @@ private data class Traffic(val downMb: Double?, val upMb: Double?, val downActiv
 
 /** Uptime, traffic, ping. Space is reserved even when hidden, so the screen does not jump. */
 @Composable
-internal fun StatsRow(
+private fun StatsRow(
     visible: Boolean, sinceMs: Long, traffic: Traffic, arrowColor: Color, ping: Long,
     onTime: () -> Unit = {}, onPing: () -> Unit = {},
 ) {

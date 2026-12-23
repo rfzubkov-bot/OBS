@@ -238,13 +238,29 @@ private fun PowerCapsules(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Три равные колонки, как у капсул ниже: «Авто» того же размера и стоит над «Максимумом».
+        // Три равные колонки, как у капсул ниже: «Авто» того же размера и стоит по центру, кофе справа.
         androidx.compose.foundation.layout.Row(
             Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Мощность", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = scheme.onSurface, maxLines = 1, modifier = Modifier.weight(1f))
+            if (onAutoChange != null) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (auto) scheme.primary else Color.Transparent)
+                        .then(if (auto) Modifier else Modifier.border(1.dp, scheme.outline, RoundedCornerShape(50)))
+                        .toggleable(value = auto, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onAutoChange),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("Авто", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = if (auto) scheme.onPrimary else scheme.onSurfaceVariant, maxLines = 1)
+                }
+            } else {
+                Box(Modifier.weight(1f))
+            }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 if (onCoffee != null) {
                     Box(
@@ -263,22 +279,6 @@ private fun PowerCapsules(
                         )
                     }
                 }
-            }
-            if (onAutoChange != null) {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(if (auto) scheme.primary else Color.Transparent)
-                        .then(if (auto) Modifier else Modifier.border(1.dp, scheme.outline, RoundedCornerShape(50)))
-                        .toggleable(value = auto, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onAutoChange),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("Авто", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = if (auto) scheme.onPrimary else scheme.onSurfaceVariant, maxLines = 1)
-                }
-            } else {
-                Box(Modifier.weight(1f))
             }
         }
         androidx.compose.foundation.layout.Row(
