@@ -3,6 +3,7 @@ module wg-turn-client
 go 1.26.0
 
 require (
+	github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20261221
 	github.com/florianl/go-nflog/v2 v2.3.0
 	github.com/pion/dtls/v3 v3.1.5
 	github.com/pion/transport/v4 v4.0.2

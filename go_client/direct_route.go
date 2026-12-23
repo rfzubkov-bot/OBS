@@ -137,6 +137,7 @@ func waitWhitelistOff(ctx context.Context) bool {
 // sessionUntilWhitelist — контекст сессии, который завершается, когда включили белые списки.
 func sessionUntilWhitelist(ctx context.Context) (context.Context, context.CancelFunc) {
 	sctx, cancel := context.WithCancel(ctx)
+	viaAWG := directViaAWG.Load()
 	go func() {
 		t := time.NewTicker(time.Second)
 		defer t.Stop()
@@ -145,7 +146,7 @@ func sessionUntilWhitelist(ctx context.Context) (context.Context, context.Cancel
 			case <-sctx.Done():
 				return
 			case <-t.C:
-				if whitelistMode.Load() {
+				if whitelistMode.Load() || directViaAWG.Load() != viaAWG {
 					cancel()
 					return
 				}
@@ -166,6 +167,7 @@ func directWorkerLoop(ctx context.Context, tp *TurnParams, peer *net.UDPAddr, d 
 			}
 		}
 		started := time.Now()
+		viaAWG := directViaAWG.Load()
 		sctx, cancel := sessionUntilWhitelist(ctx)
 		_, err := RunSession(sctx, tp, peer, d, "", false, nil, id, &Credentials{},
 			deviceID, password, stats, nil, 0)
@@ -174,6 +176,10 @@ func directWorkerLoop(ctx context.Context, tp *TurnParams, peer *net.UDPAddr, d 
 			return
 		}
 		if whitelistMode.Load() {
+			continue
+		}
+		if waitTransportFlip(ctx, viaAWG) {
+			fails = 0
 			continue
 		}
 		if time.Since(started) > time.Minute {
@@ -274,6 +280,9 @@ type directRoute struct {
 	rateAt    time.Time
 	rateBytes int64
 	rateBps   int64
+	// Смена оболочки прямого пути (RTP ↔ AmneziaWG), когда он молчит.
+	deadSince time.Time
+	flips     int
 }
 
 func newDirectRoute(d *Dispatcher) *directRoute { return &directRoute{d: d} }
@@ -318,6 +327,7 @@ func (r *directRoute) step(now time.Time) {
 		r.fails, r.holdUntil = 0, time.Time{}
 		r.healthySince, r.slowSince = time.Time{}, time.Time{}
 		r.directRTT.reset()
+		r.deadSince, r.flips = time.Time{}, 0
 		return
 	}
 	vkCount := len(vk)
@@ -331,6 +341,7 @@ func (r *directRoute) step(now time.Time) {
 		}
 	}
 	r.noteRate(now)
+	r.stepTransport(now, healthy)
 	r.directRTT.add(now, pathRTTNow(direct, now))
 	r.vkRTT.add(now, pathRTTNow(vk, now))
 	dRTT, vRTT := r.directRTT.min(), r.vkRTT.min()
@@ -383,6 +394,33 @@ func (r *directRoute) step(now time.Time) {
 		log.Printf("[МАРШРУТ] Напрямую до сервера (%d потоков, пинг %d мс%s) — VK в запасе",
 			healthy, dRTT.Milliseconds(), vkNote)
 	}
+}
+
+// stepTransport: прямой путь долго без ответа — пробуем другую оболочку.
+// shortcut: пока AmneziaWG отвечает, на голый RTP не возвращаемся (до
+// перезапуска туннеля); добавить возврат, если AmneziaWG окажется медленнее.
+func (r *directRoute) stepTransport(now time.Time, healthy int) {
+	if healthy > 0 || awgOffer.Load() == nil {
+		r.deadSince = time.Time{}
+		return
+	}
+	if r.deadSince.IsZero() {
+		r.deadSince = now
+		return
+	}
+	if now.Sub(r.deadSince) < awgFlipWait(r.flips) {
+		return
+	}
+	r.deadSince = time.Time{}
+	r.flips++
+	viaAWG := !directViaAWG.Load()
+	directViaAWG.Store(viaAWG)
+	r.directRTT.reset()
+	name := "обычный прямой путь"
+	if viaAWG {
+		name = "прямой путь через AmneziaWG"
+	}
+	log.Printf("[МАРШРУТ] Прямой путь не отвечает — пробую %s", name)
 }
 
 func (r *directRoute) toVK(now time.Time, reason string, vkCount int) {

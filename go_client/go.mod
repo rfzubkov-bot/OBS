@@ -3,6 +3,7 @@ module wg-turn-client
 go 1.26.3
 
 require (
+	github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20261221
 	github.com/armon/go-socks5 v0.0.0-20160902184237-e75332964ef5
 	github.com/bogdanfinn/fhttp v0.6.8
 	github.com/bogdanfinn/tls-client v1.15.1

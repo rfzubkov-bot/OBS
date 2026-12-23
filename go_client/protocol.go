@@ -99,7 +99,7 @@ const (
 // (без WireGuard) — сервер отвечает "RAWCONF:ip|dns|mtu" (см. server/raw.go
 // handleConnRaw). ip пусто на первый вызов, если сервер ещё не назначил его.
 func RequestRawConfig(conn net.Conn, deviceID, password string, gen int64) (ip, dnsCSV string, mtu int, err error) {
-	payload := "GETCONF_RAW:" + helloFields(deviceID, password, gen) + deviceHintField()
+	payload := "GETCONF_RAW:" + helloFields(deviceID, password, gen) + deviceHintField() + awgHelloField()
 
 	// The request and the answer are single packets through VK TURN and may be
 	// lost. One 45 s wait left the client "connected" without a VPN for minutes;
@@ -152,12 +152,15 @@ func RequestRawConfig(conn net.Conn, deviceID, password string, gen int64) (ip, 
 	}
 
 	parts := strings.Split(strings.TrimPrefix(resp, "RAWCONF:"), "|")
-	if len(parts) != 3 {
+	if len(parts) != 3 && len(parts) != 4 {
 		return "", "", 0, fmt.Errorf("некорректный формат RAWCONF: %q", resp)
 	}
 	mtuVal, convErr := strconv.Atoi(strings.TrimSpace(parts[2]))
 	if convErr != nil {
 		return "", "", 0, fmt.Errorf("некорректный MTU в RAWCONF: %q", parts[2])
+	}
+	if len(parts) == 4 {
+		setAWGOffer(parts[3])
 	}
 	return strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]), mtuVal, nil
 }

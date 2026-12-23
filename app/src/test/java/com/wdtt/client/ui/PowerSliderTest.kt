@@ -34,6 +34,28 @@ class PowerSliderTest {
         compose.mainClock.advanceTimeBy(500)
     }
 
+    // П. 14: в капсулах главного экрана уровень меняется свайпом на один шаг.
+    @Test fun capsulesSwipe() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ArdttTheme("dark") { PowerCard(level = level, locked = false, onLevelChange = { level = it }, compact = true) }
+        }
+        compose.mainClock.advanceTimeBy(500)
+        fun swipe(dir: Float) {
+            compose.onNodeWithTag("power-capsules").performTouchInput {
+                val from = androidx.compose.ui.geometry.Offset(centerX, centerY)
+                down(from)
+                for (i in 1..10) { moveTo(from.copy(x = from.x + dir * width / 4f * i / 10)); advanceEventTime(16) }
+                up()
+            }
+            compose.mainClock.advanceTimeBy(500)
+        }
+        swipe(1f); assertEquals(PowerLevel.Maximum, level)
+        swipe(1f); assertEquals(PowerLevel.Maximum, level)
+        swipe(-1f); assertEquals(PowerLevel.Balanced, level)
+        swipe(-1f); assertEquals(PowerLevel.Stable, level)
+    }
+
     /** Fraction of the track; the track is inset 14 dp on each side. */
     private fun drag(from: Float, to: Float) {
         compose.onNodeWithTag("power-slider").performTouchInput {

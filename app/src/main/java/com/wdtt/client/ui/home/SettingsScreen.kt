@@ -1,5 +1,7 @@
 package com.wdtt.client.ui.home
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.clickable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -100,7 +102,7 @@ fun SettingsScreen() {
                         SwitchLine("Режим администратора", admin) { on ->
                             scope.launch { lite.saveAdminMode(on) }
                         }
-                        Hint(
+                        FoldedHint(
                             if (admin) "Открыты все вкладки: профили, обход, сервер с установкой, клиентами, звонками и WARP."
                             else "Показаны главный экран, обход и настройки.\nРежим администратора открывает установку сервера, клиентов, звонки и WARP."
                         )
@@ -156,7 +158,7 @@ fun SettingsScreen() {
                             )
                         }
                     }
-                    Hint(
+                    FoldedHint(
                         when {
                             !glassSupported -> "Эффект доступен на Android 13 и новее."
                             glass -> "Панель навигации отображается в виде стекла."
@@ -171,7 +173,7 @@ fun SettingsScreen() {
                             onCheckedChange = { haptics.toggle(it); scope.launch { lite.saveMagnet(it) } },
                         )
                     }
-                    Hint(
+                    FoldedHint(
                         if (magnet) "Ползунки, вкладки и списки притягиваются к ближайшему положению."
                         else "Ползунки, вкладки и списки останавливаются без притягивания."
                     )
@@ -185,7 +187,7 @@ fun SettingsScreen() {
                                 onCheckedChange = { haptics.toggle(it); com.wdtt.client.ui.winter.Winter.setEnabled(context, it) },
                             )
                         }
-                        Hint(
+                        FoldedHint(
                             if (winter) "До 10 января при подключении идёт снег и пролетает Дед Мороз, в заголовке уведомления — снежинка. Новое уведомление появится при следующем подключении."
                             else "Обычное оформление без снега."
                         )
@@ -291,7 +293,7 @@ fun SettingsScreen() {
             item {
                 Box(Modifier.padding(horizontal = 16.dp)) {
                     Section("Аккаунт MAX") {
-                        Hint("Запасной канал, если VK закроет звонки. Войдите в свой аккаунт MAX — OBS сам создаст группу «OBS», войдёт в звонок и вернёт вас сюда. Данные входа хранятся зашифрованными только на телефоне.")
+                        FoldedHint("Запасной канал, если VK закроет звонки. Войдите в свой аккаунт MAX — OBS сам создаст группу «OBS», войдёт в звонок и вернёт вас сюда. Данные входа хранятся зашифрованными только на телефоне.")
                         MaxAccountControls()
                     }
                 }
@@ -319,7 +321,7 @@ fun SettingsScreen() {
                 Box(Modifier.padding(horizontal = 16.dp)) {
                 Section("Подключение") {
                     SwitchLine("Подключаться при включении устройства", onBoot) { scope.launch { lite.saveConnectOnBoot(it) } }
-                    Hint(
+                    FoldedHint(
                         if (onBoot) "Приложение подключится к активному профилю после включения устройства."
                         else "Приложение не будет подключаться автоматически."
                     )
@@ -331,7 +333,7 @@ fun SettingsScreen() {
                             if (isRunning) com.wdtt.client.TunnelControl.restart(context)
                         }
                     }
-                    Hint(
+                    FoldedHint(
                         if (obsRaw) "Ключи OBS подключаются в режиме RAW: пакеты идут без WireGuard, меньше нагрузка на телефон. WARP в этом режиме не работает."
                         else "Ключи OBS подключаются через WireGuard. Включите RAW, если соединение медленное или часто рвётся. При переключении VPN переподключится сам."
                     )
@@ -346,7 +348,7 @@ fun SettingsScreen() {
                         selected = sleepMode,
                         onSelect = { scope.launch { lite.saveSleepMode(it) } },
                     )
-                    Hint(
+                    FoldedHint(
                         when (sleepMode) {
                             com.wdtt.client.lite.SleepMode.HOLD -> "Все потоки работают и проверяют связь как при включённом экране. Соединение держится лучше всего, если телефон замораживает VPN ночью, но батарея расходуется быстрее."
                             com.wdtt.client.lite.SleepMode.SAVING -> "Через 2 минуты простоя остаются 9 потоков, телефону разрешено засыпать. Сообщения при выключенном экране могут приходить с задержкой."
@@ -364,7 +366,7 @@ fun SettingsScreen() {
                         scope.launch { lite.savePauseOnWeak(on) }
                         if (on && !phoneStateOk) phoneStateAsk.launch(android.Manifest.permission.READ_PHONE_STATE)
                     }
-                    Hint(
+                    FoldedHint(
                         when {
                             !weakPause -> "VPN пытается работать и на EDGE/2G, хотя на такой скорости почти ничего не открывается."
                             phoneStateOk -> "На EDGE и 2G VPN встаёт на паузу и не тратит батарею. Как только появится 3G, 4G, 5G или Wi-Fi, он подключится сам."
@@ -374,7 +376,7 @@ fun SettingsScreen() {
                     TrustedWifiSettings(lite)
                     val notifOn by lite.connectionNotification.collectAsStateWithLifecycle(true)
                     SwitchLine("Уведомление о подключении", notifOn) { on -> scope.launch { lite.saveConnectionNotification(on) } }
-                    Hint(
+                    FoldedHint(
                         if (notifOn) "В шторке видно состояние, скорость и кнопка «Отключить»."
                         else "Android всё равно держит уведомление работающего VPN, но оно будет пустым и беззвучным: без состояния, кнопки и значка на экране блокировки."
                     )
@@ -598,6 +600,27 @@ internal fun SwitchLine(title: String, checked: Boolean, onChange: (Boolean) -> 
     }
 }
 
+/** Описание настройки: свёрнуто, раскрывается по нажатию (п. 16). */
+@Composable
+internal fun FoldedHint(text: String) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    Column {
+        Row(
+            Modifier
+                .heightIn(min = 36.dp)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button) { open = !open },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                if (open) "Скрыть описание" else "Описание",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        androidx.compose.animation.AnimatedVisibility(open) { Hint(text) }
+    }
+}
+
 @Composable
 internal fun Hint(text: String) {
     // The sentence changes with the switch: the old one fades out, the new one fades in.
@@ -627,7 +650,7 @@ private fun ConnectionSection(settings: SettingsStore) {
             selected = SettingsStore.normalizeTurnTransport(transport),
             onSelect = { scope.launch { settings.saveTurnTransport(it); com.wdtt.client.TunnelControl.applyNow(ctxApply, "Транспорт: $it") } },
         )
-        Hint(
+        FoldedHint(
             "TCP — мобильный интернет, публичный Wi-Fi и сети, где режут UDP. Подключается почти везде, стабильнее.\n" +
                 "UDP — домашний Wi-Fi и хорошая мобильная сеть: игры, звонки, видео. Ниже задержка и выше скорость, но в некоторых сетях не подключится.\n" +
                 "TCP+UDP — половина потоков через TCP, половина через UDP. Если оператор душит один из протоколов, вторая половина продолжает работать без переключения. Стоит по умолчанию."
@@ -671,7 +694,7 @@ private fun ConnectionSection(settings: SettingsStore) {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        Hint(
+        FoldedHint(
             "Если выбранный канал недоступен, OBS сам перейдёт на следующий: прямой → VK Teams → аккаунт VK → MAX → снова прямой. " +
                 "Аккаунт VK и MAX участвуют, только если вы в них вошли. Через 30 минут или при новом выборе OBS снова пробует выбранный канал.\n" +
             when {
@@ -735,9 +758,13 @@ private fun ConnectionSection(settings: SettingsStore) {
                     )
                 }
             }
-            Hint(
-                backupNote ?: "Если основной аккаунт VK заморозят или его сессия слетит, OBS сам перейдёт на резервный (не чаще раза в час)."
-            )
+            // Сообщение о действии видно сразу, описание свёрнуто.
+            val note = backupNote
+            if (note != null) {
+                Hint(note)
+            } else {
+                FoldedHint("Если основной аккаунт VK заморозят или его сессия слетит, OBS сам перейдёт на резервный (не чаще раза в час).")
+            }
         }
 
         Text("Маскировка", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
@@ -750,7 +777,7 @@ private fun ConnectionSection(settings: SettingsStore) {
             selected = SettingsStore.normalizeObfsMode(obfs),
             onSelect = { scope.launch { settings.saveObfsMode(it); com.wdtt.client.TunnelControl.applyNow(ctxApply, "Маскировка: $it") } },
         )
-        Hint(
+        FoldedHint(
             when (SettingsStore.normalizeObfsMode(obfs)) {
                 "video" -> "Трафик выглядит как видеозвонок (H.264): пакеты крупнее, большой поток трафика выглядит естественно."
                 "audio" -> "Трафик выглядит как аудиозвонок (OPUS): подходит для переписки и сайтов, меньше лишних байт."
@@ -784,14 +811,14 @@ private fun ConnectionSection(settings: SettingsStore) {
             )
         }
         val servers = SettingsStore.dnsServersFor(dns, dnsCustom)
-        Hint(
+        FoldedHint(
             when {
                 dns == "server" -> "Сейчас: DNS, который выдаёт сервер."
                 dns == "custom" && servers.isEmpty() -> "Введите IPv4-адреса через запятую. Пока адресов нет, используется DNS сервера."
                 else -> "Сейчас: ${servers.joinToString(", ")}, запросы идут через VPN."
             } + if (running && dns == "custom") " Свои адреса применятся после переподключения." else ""
         )
-        Hint(SettingsStore.dnsGuide("От сервера — ничего настраивать не нужно, подходит большинству"))
+        FoldedHint(SettingsStore.dnsGuide("От сервера — ничего настраивать не нужно, подходит большинству"))
     }
 }
 

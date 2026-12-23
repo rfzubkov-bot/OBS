@@ -48,9 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.material.icons.outlined.LocalCafe
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.foundation.layout.width
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.infiniteRepeatable
@@ -209,13 +207,6 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
             )
             Spacer(Modifier.weight(1f))
             com.wdtt.client.ui.components.control.ArdttButton(
-                icon = Icons.Outlined.LocalCafe,
-                contentDescription = "Угостить разработчика кофе",
-                variant = com.wdtt.client.ui.components.control.ArdttButtonVariant.Icon,
-                onClick = { donateOpen = true },
-            )
-            Spacer(Modifier.width(8.dp))
-            com.wdtt.client.ui.components.control.ArdttButton(
                 icon = androidx.compose.material.icons.Icons.Outlined.Add,
                 contentDescription = "Добавить ключ",
                 variant = com.wdtt.client.ui.components.control.ArdttButtonVariant.Icon,
@@ -310,6 +301,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
             modifier = Modifier.widthIn(max = 460.dp),
             pos = powerPos,
             compact = true,
+            onCoffee = { donateOpen = true },
         )
     }
 

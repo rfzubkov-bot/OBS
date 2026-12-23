@@ -136,7 +136,7 @@ internal fun TrustedWifiSettings(lite: LiteSettings) {
         scope.launch { lite.saveTrustedWifi(on) }
         if (on) askAccess(wantBackground = true, addAfter = false)
     }
-    Hint(
+    FoldedHint(
         if (enabled) "Приложение приостанавливает подключение в доверенных сетях Wi‑Fi.\nПосле выхода из сети подключение восстанавливается."
         else "Приложение не приостанавливает подключение в сетях Wi‑Fi."
     )

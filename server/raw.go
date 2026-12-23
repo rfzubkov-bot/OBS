@@ -565,7 +565,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter) 
 			clientConn.Write([]byte("NOCONF"))
 			return
 		}
-		if _, err := clientConn.Write([]byte(fmt.Sprintf("RAWCONF:%s|%s|%d", assignedIP, dns, rawMTU))); err != nil {
+		if _, err := clientConn.Write([]byte(fmt.Sprintf("RAWCONF:%s|%s|%d", assignedIP, dns, rawMTU)+awgSrv.offer(deviceID, parts))); err != nil {
 			return
 		}
 	} else {

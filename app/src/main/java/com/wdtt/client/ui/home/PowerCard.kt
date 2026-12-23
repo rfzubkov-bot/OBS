@@ -1,5 +1,7 @@
 package com.wdtt.client.ui.home
 
+import androidx.compose.material.icons.outlined.LocalCafe
+import androidx.compose.foundation.clickable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -112,8 +114,10 @@ fun PowerCard(
     pos: Animatable<Float, androidx.compose.animation.core.AnimationVector1D> = remember { Animatable(level.ordinal / 2f) },
     // Home screen: only the level name and the slider, no label or description.
     compact: Boolean = false,
+    // 2.2.28: кружка кофе переехала из шапки главного экрана в эту карточку.
+    onCoffee: (() -> Unit)? = null,
 ) {
-    if (compact) { PowerCapsules(level, locked, onLevelChange, modifier, pos); return }
+    if (compact) { PowerCapsules(level, locked, onLevelChange, modifier, pos, onCoffee); return }
     val colors = levelColors(level)
     val scheme = MaterialTheme.colorScheme
     val k = ((pos.value - 0.5f) * 2f).coerceIn(0f, 1f)
@@ -201,11 +205,20 @@ private fun PowerCapsules(
     onLevelChange: (PowerLevel) -> Unit,
     modifier: Modifier,
     pos: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+    onCoffee: (() -> Unit)?,
 ) {
     val scheme = MaterialTheme.colorScheme
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     LaunchedEffect(level) { if (pos.targetValue != level.ordinal / 2f) pos.animateTo(level.ordinal / 2f, tween(260)) }
+    val currentLevel by rememberUpdatedState(level)
+    val currentOnChange by rememberUpdatedState(onLevelChange)
+    fun choose(next: PowerLevel) {
+        if (next == currentLevel) return
+        haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
+        scope.launch { pos.animateTo(next.ordinal / 2f, tween(260)) }
+        currentOnChange(next)
+    }
     val shape = RoundedCornerShape(22.dp)
     Column(
         modifier
@@ -219,12 +232,46 @@ private fun PowerCapsules(
         androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Мощность", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = scheme.onSurface, modifier = Modifier.weight(1f))
             Text(level.title, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = scheme.primary)
+            if (onCoffee != null) {
+                Box(
+                    Modifier
+                        .padding(start = 10.dp)
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(50))
+                        .border(1.dp, scheme.outline, RoundedCornerShape(50))
+                        .clickable(onClickLabel = "Угостить разработчика кофе", role = androidx.compose.ui.semantics.Role.Button, onClick = onCoffee),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    androidx.compose.material3.Icon(
+                        androidx.compose.material.icons.Icons.Outlined.LocalCafe,
+                        contentDescription = "Угостить разработчика кофе",
+                        tint = scheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
         }
         androidx.compose.foundation.layout.Row(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(50))
                 .background(scheme.surfaceContainerHigh)
+                .testTag("power-capsules")
+                // Свайп: уровень меняется один раз, когда палец отпущен, — потоки
+                // переподключаются не на каждом шаге.
+                .pointerInput(locked) {
+                    if (locked) return@pointerInput
+                    var dx = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { dx = 0f },
+                        onDragEnd = {
+                            if (kotlin.math.abs(dx) >= 24.dp.toPx()) {
+                                val steps = (kotlin.math.abs(dx) / (size.width / 3f)).roundToInt().coerceAtLeast(1)
+                                choose(PowerLevel.fromIndex((currentLevel.ordinal + if (dx > 0) steps else -steps).coerceIn(0, 2)))
+                            }
+                        },
+                    ) { change, amount -> change.consume(); dx += amount }
+                }
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -243,13 +290,7 @@ private fun PowerCapsules(
                             selected = selected,
                             enabled = !locked,
                             role = androidx.compose.ui.semantics.Role.Tab,
-                        ) {
-                            if (!selected) {
-                                haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
-                                scope.launch { pos.animateTo(l.ordinal / 2f, tween(260)) }
-                                onLevelChange(l)
-                            }
-                        },
+                        ) { choose(l) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(l.short, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = fg, maxLines = 1)
