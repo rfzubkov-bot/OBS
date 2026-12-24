@@ -781,7 +781,9 @@ object TunnelManager {
                         )
                     }
                 }
-                if (!dnsProbe.reachable) {
+                // 2.2.37: проверка DNS не останавливает туннель, если интернет есть, — у клиента
+                // свой запасной DNS (журнал 24.12, 19:52: VPN выключился совсем).
+                if (!dnsProbe.reachable && !com.wdtt.client.lite.InternetCheck.direct()) {
                     updateLog(
                         "go_dns_precheck_fail",
                         "[СЕТЬ] DNS недоступен: ${dnsProbe.statusText}",
@@ -798,7 +800,8 @@ object TunnelManager {
                     abortStart(isSwitching, "DNS недоступен")
                     return@launch
                 } else {
-                    updateLog("go_dns_precheck_ok", "[СЕТЬ] DNS доступен: ${dnsProbe.statusText}", 1, false)
+                    val dnsState = if (dnsProbe.reachable) "DNS доступен" else "DNS не ответил, интернет есть — продолжаю"
+                    updateLog("go_dns_precheck_ok", "[СЕТЬ] $dnsState: ${dnsProbe.statusText}", 1, false)
                     advanceConnectionPipeline(ConnectionStep.DNS, ConnectionStep.VK)
                 }
 

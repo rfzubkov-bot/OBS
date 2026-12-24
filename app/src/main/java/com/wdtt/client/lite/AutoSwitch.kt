@@ -43,6 +43,8 @@ object AutoSwitch {
     @Volatile private var checkPendingUntil = 0L
     /** Вердикт «нет интернета / DNS»: профиль ни при чём, не судим до этого времени. */
     @Volatile private var holdUntil = 0L
+    // До этого момента профиль поднимается после перезапуска — не переключаем.
+    @Volatile private var settleUntil = 0L
 
     private val home = HomeReturn()
     @Volatile private var homeCheckRunning = false
@@ -137,7 +139,6 @@ object AutoSwitch {
             var badSince = 0L
             var lastDown: Double? = null
             var lastDownChangeAt = 0L
-            var settleUntil = 0L
             var lastTick = 0L
             var idle = false // «Авто» выключен или туннель не нужен
             while (isActive) {
@@ -251,6 +252,8 @@ object AutoSwitch {
                 if (stillAway == homeId || TunnelManager.pausedForNetwork) return@launch
                 val name = profile.name.ifBlank { "Профиль" }
                 TunnelManager.addNetworkLog("[АВТО] Основной профиль «$name» снова отвечает — возвращаюсь на него")
+                // 2.2.37: та же отсрочка, что и при переключении (журнал 24.12, 19:52).
+                settleUntil = android.os.SystemClock.elapsedRealtime() + SETTLE_MS + 10_000
                 synchronized(home) { home.onReturn(System.currentTimeMillis()) }
                 saveHome(app)
                 ProfilesStore(app).applyProfile(app, homeId)
