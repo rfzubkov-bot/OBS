@@ -267,6 +267,32 @@ object ProfileStatusClient {
     internal fun looksLikeIp(host: String): Boolean =
         host.isNotEmpty() && (host.contains(':') || host.all { it.isDigit() || it == '.' })
 
+    /** 2.2.41: отчёт об ошибках; true — сервер принял. */
+    suspend fun sendReport(context: Context, peer: String, password: String, report: String): Boolean = withContext(Dispatchers.IO) {
+        if (peer.isBlank() || password.isBlank() || ProxyLinks.isProxyLink(password)) return@withContext false
+        val (endpoint, nonce) = open(peer) ?: return@withContext false
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL("$endpoint/api/report").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = TIMEOUT_MS
+                readTimeout = TIMEOUT_MS
+                doOutput = true
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            }
+            val body = proofBody("report", password, deviceId(context), nonce) + "&report=" + URLEncoder.encode(report, "UTF-8")
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            log("report → HTTP $code")
+            code == 200
+        } catch (e: Exception) {
+            log("report: ${e.describe()}")
+            false
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     /** 2.2.3: one challenge at a time per server, and none for 10 s after a failure (no bursts). */
     private val challengeLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
     private val challengeFailedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()

@@ -224,6 +224,7 @@ func registerAdminExtRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/admin/warp", handleAdminWarp)
 	mux.HandleFunc("/admin/warp/test", handleAdminWarpTest)
 	mux.HandleFunc("/admin/backup", handleAdminBackup)
+	mux.HandleFunc("/admin/reports", handleAdminReports)
 	mux.HandleFunc("/admin/restart", handleAdminRestart)
 	mux.HandleFunc("/admin/passwords/device-name", handleAdminDeviceName)
 	mux.HandleFunc("/admin/restore", handleAdminRestore)

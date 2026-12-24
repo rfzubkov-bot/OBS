@@ -280,6 +280,9 @@ object AdminApi {
     }
 
     /** Raw backup JSON: keys, devices and server WireGuard keys. */
+    /** 2.2.41: отчёты об ошибках с телефонов пользователей, новые первыми. */
+    suspend fun reports(s: OwnServer): kotlin.Result<String> = call(s, "/admin/reports").map { it.optString("reports") }
+
     suspend fun backup(s: OwnServer): kotlin.Result<String> = call(s, "/admin/backup").map { it.toString() }
 
     /** Uploads a backup; the server restarts with the restored keys. Returns the number of keys. */

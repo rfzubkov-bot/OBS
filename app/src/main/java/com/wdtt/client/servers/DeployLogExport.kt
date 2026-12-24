@@ -77,7 +77,7 @@ object DeployLogExport {
         return listOf(
             Triple("OBS-log-$s.txt", "text/plain", build(context, hide)),
             Triple("OBS-energy-$s.csv", "text/csv", com.wdtt.client.lite.EnergyStats.csvReadable(context)),
-        ) + serverJournals(context, s, hide)
+        ) + serverJournals(context, s, hide) + userReports(context, s, hide)
     }
 
     /**
@@ -118,6 +118,17 @@ object DeployLogExport {
             }.awaitAll()
         }
     }
+
+    /** 2.2.41: отчёты пользователей со своих серверов; пустые и старые серверы файла не дают. */
+    private suspend fun userReports(context: Context, stamp: String, hide: HideAddresses): List<Triple<String, String, String>> =
+        runCatching { OwnServerStore(context).all() }.getOrDefault(emptyList())
+            .filter { it.host.isNotBlank() }
+            .mapNotNull { server ->
+                val text = withTimeoutOrNull(30_000) { AdminApi.reports(server).getOrNull() }
+                if (text.isNullOrBlank()) return@mapNotNull null
+                val label = hide.apply(server.name.ifBlank { server.host }).replace(Regex("[^A-Za-z0-9А-Яа-яЁё._-]+"), "_").take(40)
+                Triple("OBS-users-$label-$stamp.txt", "text/plain", hide.apply(text).replace(secretRe) { m -> m.groupValues[1] + "=***" })
+            }
 
     /** Сохраняет оба файла в «Загрузки»; возвращает, где они, для сообщения. */
     suspend fun saveToDownloads(context: Context): Result<String> = withContext(Dispatchers.IO) {

@@ -153,6 +153,7 @@ func main() {
 		mux.HandleFunc("/api/profile/challenge", handleAPIProfileChallenge)
 		mux.HandleFunc("/api/profile/status", handleAPIProfileStatus)
 		mux.HandleFunc("/api/profile/unbind", handleAPIProfileUnbind)
+		mux.HandleFunc("/api/report", handleAPIReport)
 		registerAppUpdateRoutes(mux)
 		registerTrafficStatsRoutes(mux)
 

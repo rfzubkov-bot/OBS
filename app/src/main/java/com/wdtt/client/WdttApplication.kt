@@ -22,6 +22,7 @@ class WdttApplication : Application() {
         NotificationHelper.ensureTunnelChannel(this)
         AppShortcuts.refreshAsync(this)
         com.wdtt.client.lite.ExpiryWarningWorker.schedule(this)
+        com.wdtt.client.lite.DailyReportWorker.schedule(this)
         com.wdtt.client.lite.ServerWatchWorker.schedule(this)
         com.wdtt.client.lite.AppUpdateWorker.schedule(this)
         com.wdtt.client.lite.AutoSwitch.start(this)
