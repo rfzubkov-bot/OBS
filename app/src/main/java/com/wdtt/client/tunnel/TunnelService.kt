@@ -1063,13 +1063,7 @@ class TunnelService : Service() {
 
     private var powerSaveReceiver: BroadcastReceiver? = null
 
-    private val chargerReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: android.content.Context?, intent: Intent?) = applyAutoPower()
-    }
-
-    private fun applyAutoPower() {
-        TunnelManager.scope.launch { com.wdtt.client.lite.AutoPower.apply(this@TunnelService) }
-    }
+    private var autoPowerJob: kotlinx.coroutines.Job? = null
 
     /**
      * Энергосбережение Android (на vivo включается само при низком заряде)
@@ -1089,16 +1083,10 @@ class TunnelService : Service() {
                         "[СИСТЕМА] Энергосбережение Android выключено (батарея $pct%)"
                     }
                 )
-                applyAutoPower()
             }
         }
         registerReceiver(powerSaveReceiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
-        registerReceiver(chargerReceiver, IntentFilter().apply {
-            addAction(Intent.ACTION_POWER_CONNECTED)
-            addAction(Intent.ACTION_POWER_DISCONNECTED)
-            addAction(Intent.ACTION_BATTERY_LOW)
-            addAction(Intent.ACTION_BATTERY_OKAY)
-        })
+        autoPowerJob = TunnelManager.startAutoWatch(applicationContext)
     }
 
     /**
@@ -1521,7 +1509,7 @@ class TunnelService : Service() {
         noNetworkPauseJob?.cancel()
         screenStateReceiver?.let { unregisterReceiver(it) }
         powerSaveReceiver?.let { runCatching { unregisterReceiver(it) } }
-        runCatching { unregisterReceiver(chargerReceiver) }
+        autoPowerJob?.cancel()
         networkCallback?.let {
             connectivityManager?.unregisterNetworkCallback(it)
         }

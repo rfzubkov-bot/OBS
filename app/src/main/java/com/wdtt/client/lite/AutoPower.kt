@@ -3,54 +3,60 @@ package com.wdtt.client.lite
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.PowerManager
 import com.wdtt.client.SettingsStore
 import com.wdtt.client.TunnelManager
 import kotlinx.coroutines.flow.first
 
-/** 2.2.29: мощность «Авто» — уровень по заряду, зарядке и типу сети. */
+/** 2.2.33: мощность «Авто» — уровень по нагрузке; при низком заряде всегда «Стабильный». */
 object AutoPower {
     private const val LOW_BATTERY = 20
+    private const val HEAVY_BPS = 1_000_000L // байт/с: идёт скачивание
+    private const val QUIET_BPS = 50_000L    // ниже — покой
+    private const val HOLD_MS = 60_000L      // вниз переключаемся не раньше, чем через минуту
 
-    fun level(charging: Boolean, wifi: Boolean, percent: Int, powerSave: Boolean): PowerLevel = when {
-        !charging && (powerSave || percent in 0..LOW_BATTERY) -> PowerLevel.Stable
-        charging && wifi -> PowerLevel.Maximum
-        else -> PowerLevel.Balanced
+    fun saving(charging: Boolean, percent: Int, powerSave: Boolean): Boolean =
+        !charging && (powerSave || percent in 0..LOW_BATTERY)
+
+    /** Вверх сразу, вниз после [HOLD_MS] без такой нагрузки. Начинает со «Сбалансированного». */
+    class Load(start: Long) {
+        private var lastHeavy = start - HOLD_MS
+        private var lastBusy = start
+
+        fun level(now: Long, bps: Long, saving: Boolean): PowerLevel {
+            if (bps >= HEAVY_BPS) lastHeavy = now
+            if (bps >= QUIET_BPS) lastBusy = now
+            return when {
+                saving -> PowerLevel.Stable
+                now - lastHeavy < HOLD_MS -> PowerLevel.Maximum
+                now - lastBusy < HOLD_MS -> PowerLevel.Balanced
+                else -> PowerLevel.Stable
+            }
+        }
     }
 
-    fun current(context: Context): PowerLevel {
+    fun saving(context: Context): Boolean {
         val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
         val raw = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val cm = context.getSystemService(ConnectivityManager::class.java)
-        // Активной сетью при включённом туннеле бывает сам VPN, поэтому смотрим все сети.
-        @Suppress("DEPRECATION")
-        val wifi = cm?.allNetworks.orEmpty().any {
-            val caps = cm?.getNetworkCapabilities(it)
-            caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
-                !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-        }
-        return level(
+        return saving(
             charging = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0,
-            wifi = wifi,
             percent = if (raw >= 0 && scale > 0) raw * 100 / scale else -1,
             powerSave = context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true,
         )
     }
 
     /**
-     * Если «Авто» включено, записывает подходящий уровень. [reconnect] false — потоки
-     * всё равно сейчас перезапустятся, отдельный перезапуск не нужен.
+     * В «Авто» клиент запускается со всеми потоками, лишние усыпляет
+     * TunnelManager.startAutoWatch. [reconnect] false — потоки всё равно сейчас
+     * перезапустятся, отдельный перезапуск не нужен.
      */
     suspend fun apply(context: Context, reconnect: Boolean = true) {
         val lite = LiteSettings(context)
         if (!lite.powerAuto.first()) return
-        val level = current(context)
+        val level = PowerLevel.Maximum
         if (level == lite.powerLevel.first()) return
-        RawLog.add("[POWER] авто: ${level.title}")
         lite.savePowerLevel(level)
         SettingsStore(context).saveWorkersPerHash(level.workers)
         if (reconnect) TunnelManager.changeWorkers(level.workers) else TunnelManager.presetWorkers(level.workers)

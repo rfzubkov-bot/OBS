@@ -2724,6 +2724,32 @@ object TunnelManager {
             android.net.TrafficStats.getUidTxBytes(uid).coerceAtLeast(0L)
     }
 
+    /** 2.2.33: «Авто» — по скорости трафика оставляет 1, 2 или все группы потоков, без переподключения. */
+    fun startAutoWatch(context: android.content.Context): Job = scope.launch {
+        val auto = com.wdtt.client.lite.LiteSettings(context).powerAuto
+        var load: com.wdtt.client.lite.AutoPower.Load? = null
+        var lastBytes = uidBytes()
+        var lastAt = android.os.SystemClock.elapsedRealtime()
+        while (isActive) {
+            delay(5_000)
+            val now = android.os.SystemClock.elapsedRealtime()
+            val bytes = uidBytes()
+            val bps = (bytes - lastBytes).coerceAtLeast(0L) * 1000L / (now - lastAt).coerceAtLeast(1L)
+            lastBytes = bytes; lastAt = now
+            val p = currentParams
+            if (p == null || !running.value || pausedForNetwork || transportRestartInProgress ||
+                com.wdtt.client.lite.ProxyLinks.isProxyLink(p.connectionPassword) || !auto.first()
+            ) {
+                load = null
+                continue
+            }
+            val current = load ?: com.wdtt.client.lite.AutoPower.Load(now).also { load = it }
+            val level = current.level(now, bps, com.wdtt.client.lite.AutoPower.saving(context))
+            val groups = if (level == com.wdtt.client.lite.PowerLevel.Maximum) 0 else level.workers / IDLE_WORKERS
+            writeGoCommand("GROUPS $groups") // повтор клиент пропускает
+        }
+    }
+
     private fun startIdleWatch() {
         idleJob?.cancel()
         idleJob = scope.launch {
@@ -2741,6 +2767,8 @@ object TunnelManager {
                 val p = currentParams ?: continue
                 if (!running.value || pausedForNetwork || transportRestartInProgress) continue
                 if (com.wdtt.client.lite.ProxyLinks.isProxyLink(p.connectionPassword)) continue
+                // В «Авто» потоками управляет startAutoWatch.
+                if (lastContext?.get()?.let { com.wdtt.client.lite.LiteSettings(it).powerAuto.first() } == true) continue
                 val idleAfter = com.wdtt.client.lite.SleepMode.idleAfterMs(sleepMode) ?: continue
                 if (!idleParked) {
                     if (p.workersPerHash > IDLE_WORKERS &&

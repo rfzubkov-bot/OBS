@@ -197,14 +197,21 @@ func main() {
 				}
 			case strings.HasPrefix(line, "NET_TYPE "):
 				setNetType(strings.TrimPrefix(line, "NET_TYPE "))
+			case strings.HasPrefix(line, "GROUPS "):
+				n, err := strconv.Atoi(strings.TrimPrefix(line, "GROUPS "))
+				if err == nil && n >= 0 && idleKeepWorkers.Load() > 0 && idlePark.limitTo(n) {
+					active := idlePark.activeWorkers()
+					health.setTotal(active)
+					log.Printf("[АВТО] По нагрузке работают %d из %d потоков (без перезапуска)", active, idleAllWorkers.Load())
+				}
 			case line == "IDLE_ON":
 				all, keep := int(idleAllWorkers.Load()), int(idleKeepWorkers.Load())
-				if all > keep && keep > 0 && idlePark.park() {
+				if all > keep && keep > 0 && idlePark.limitTo(1) {
 					health.setTotal(keep)
 					log.Printf("[ЭКОНОМИЯ] Простой: усыпляю %d потоков, работают %d из %d (без перезапуска)", all-keep, keep, all)
 				}
 			case line == "IDLE_OFF":
-				if idlePark.unpark() {
+				if idlePark.limitTo(0) {
 					all := int(idleAllWorkers.Load())
 					health.setTotal(all)
 					log.Printf("[ЭКОНОМИЯ] Бужу усыплённые потоки — снова %d", all)
@@ -683,15 +690,14 @@ func main() {
 			// (IDLE_OFF) — тогда группа запускается заново, без очереди групп.
 			for {
 				gctx, gcancel := context.WithCancel(ctx)
-				gen, ok := idlePark.register(groupID, gcancel)
-				if ok {
+				if idlePark.register(groupID, gcancel) {
 					WorkerGroup(gctx, groupID, startHashIndex, tp, peer, disp, localPort,
 						false, nil, workerIds, &pauseFlag, *deviceID, *connPassword, stats, waitR, sigR)
 					idlePark.unregister(groupID)
 				}
 				gcancel()
 				waitR, sigR = nil, nil
-				if ctx.Err() != nil || !idlePark.waitWake(ctx, gen) {
+				if ctx.Err() != nil || !idlePark.waitWake(ctx, groupID) {
 					return
 				}
 				log.Printf("[ГРУППА #%d] Проснулась после простоя", groupID)

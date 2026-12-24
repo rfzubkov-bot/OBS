@@ -25,11 +25,7 @@ func vkReserveWanted(useDirect bool, now time.Time) bool {
 	if !lowPowerMode.Load() || whitelistMode.Load() || !useDirect {
 		vkReserveSince.Store(0)
 		if vkReserveLogged.Swap(false) {
-			total := int(idleAllWorkers.Load())
-			if idlePark.isParked() {
-				total = int(idleKeepWorkers.Load())
-			}
-			health.setTotal(total)
+			health.setTotal(idlePark.activeWorkers())
 			log.Printf("[ЭКОНОМИЯ] Бужу запасные потоки VK")
 		}
 		return false
