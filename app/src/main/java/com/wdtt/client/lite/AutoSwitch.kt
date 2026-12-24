@@ -169,6 +169,10 @@ object AutoSwitch {
                     badSince = 0L; settleUntil = now + 30_000; continue
                 }
                 val currentId = runCatching { settings.currentProfileId.first() }.getOrDefault("")
+                // 2.2.39: идёт установка сервера — он перезапускается, профиль ни при чём.
+                if (com.wdtt.client.servers.SshDeployer.progress.value.running) {
+                    badSince = 0L; grace(); continue
+                }
                 maybeReturnHome(app, currentId)
                 // Свой перезапуск (смена мощности, сети, повтор) — не поломка профиля:
                 // после него даём 25 с на подъём (журнал 10.12, 00:12 — «Авто» сменил
@@ -213,7 +217,6 @@ object AutoSwitch {
                 ProfilesStore(app).applyProfile(app, next.first)
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { TunnelControl.restart(app) }
                 badSince = 0L; lastDown = null
-                settleUntil = android.os.SystemClock.elapsedRealtime() + SETTLE_MS + 10_000 // restart itself takes a few seconds
             }
         }
     }
@@ -223,6 +226,11 @@ object AutoSwitch {
      * как только он отвечает, возвращаемся (журнал 11.12: после 17:34 OBS
      * остался на запасном сервере и сам не вернулся).
      */
+    /** 2.2.39: туннель перезапускается — даём ему подняться (и после ручного перезапуска). */
+    fun grace() {
+        settleUntil = android.os.SystemClock.elapsedRealtime() + SETTLE_MS + 10_000
+    }
+
     private fun maybeReturnHome(app: Context, currentId: String) {
         if (homeCheckRunning) return
         val wall = System.currentTimeMillis()
@@ -252,8 +260,6 @@ object AutoSwitch {
                 if (stillAway == homeId || TunnelManager.pausedForNetwork) return@launch
                 val name = profile.name.ifBlank { "Профиль" }
                 TunnelManager.addNetworkLog("[АВТО] Основной профиль «$name» снова отвечает — возвращаюсь на него")
-                // 2.2.37: та же отсрочка, что и при переключении (журнал 24.12, 19:52).
-                settleUntil = android.os.SystemClock.elapsedRealtime() + SETTLE_MS + 10_000
                 synchronized(home) { home.onReturn(System.currentTimeMillis()) }
                 saveHome(app)
                 ProfilesStore(app).applyProfile(app, homeId)

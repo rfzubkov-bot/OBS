@@ -70,6 +70,7 @@ object TunnelControl {
      * Waits for the old tunnel to go down so the new one does not race it.
      */
     fun restart(context: Context) {
+        com.wdtt.client.lite.AutoSwitch.grace()
         val appContext = context.applicationContext
         stop(appContext, "перезапуск с новыми настройками")
         TunnelManager.scope.launch {
