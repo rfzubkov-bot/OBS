@@ -160,7 +160,7 @@ func main() {
 		log.Printf("[API] Запуск HTTP API на %s (TCP)...", *listen)
 		server := &http.Server{
 			Addr:              *listen,
-			Handler:           http.MaxBytesHandler(mux, 64<<10),
+			Handler:           limitAPIBody(mux),
 			ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout:       10 * time.Second,
 			WriteTimeout:      10 * time.Second,

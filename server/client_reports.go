@@ -21,6 +21,19 @@ const (
 	reportReply    = 8 << 20
 )
 
+// limitAPIBody: 64 КБ на запрос, для отчёта — 1 МБ. До 2.2.42 общий предел
+// обрезал и отчёт, форма не разбиралась, и сервер отвечал 401.
+func limitAPIBody(next http.Handler) http.Handler {
+	small, big := http.MaxBytesHandler(next, 64<<10), http.MaxBytesHandler(next, reportMaxBody)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/report" {
+			big.ServeHTTP(w, r)
+			return
+		}
+		small.ServeHTTP(w, r)
+	})
+}
+
 func reportsDir() string { return filepath.Join(filepath.Dir(dbFile), "reports") }
 
 func handleAPIReport(w http.ResponseWriter, r *http.Request) {
@@ -28,7 +41,14 @@ func handleAPIReport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, reportMaxBody)
+	// Общие 10 с на запрос малы для отчёта по медленной сети.
+	rc := http.NewResponseController(w)
+	rc.SetReadDeadline(time.Now().Add(time.Minute))
+	rc.SetWriteDeadline(time.Now().Add(70 * time.Second))
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, `{"error":"Bad request"}`, http.StatusBadRequest)
+		return
+	}
 	password, deviceID, valid := authenticateProfileRequest(r, "report")
 	if !valid {
 		http.Error(w, `{"error":"Unauthorized"}`, http.StatusUnauthorized)
