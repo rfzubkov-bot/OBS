@@ -284,8 +284,6 @@ private fun PowerCapsules(
         androidx.compose.foundation.layout.Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(50))
-                .background(scheme.surfaceContainerHigh)
                 .testTag("power-capsules")
                 // Свайп: уровень меняется один раз, когда палец отпущен, — потоки
                 // переподключаются не на каждом шаге.
