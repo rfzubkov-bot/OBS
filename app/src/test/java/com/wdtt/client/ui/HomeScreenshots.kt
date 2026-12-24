@@ -15,6 +15,8 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.wdtt.client.lite.PowerLevel
 import com.wdtt.client.ui.home.ConnectButton
 import com.wdtt.client.ui.home.PowerCard
+import com.wdtt.client.ui.home.StatsRow
+import com.wdtt.client.ui.home.Traffic
 import com.wdtt.client.ui.home.TunnelUiState
 import com.wdtt.client.ui.theme.ArdttTheme
 import org.junit.Rule
@@ -41,6 +43,7 @@ class HomeScreenshots {
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     ConnectButton(state = state, blend = level.ordinal / 2f, onClick = {})
+                    StatsRow(true, System.currentTimeMillis() - 3_723_000, Traffic(600.0, 61.0, true, false), MaterialTheme.colorScheme.primary, 34)
                     PowerCard(level = level, locked = state != TunnelUiState.Off, onLevelChange = {})
                 }
             }

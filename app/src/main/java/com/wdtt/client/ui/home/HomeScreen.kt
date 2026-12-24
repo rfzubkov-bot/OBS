@@ -14,6 +14,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -188,7 +191,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
         if (state == TunnelUiState.On && profileId.isNotBlank()) TunnelActions.refreshSubscription(context, profileId)
     }
 
-    // One screen without scrolling: stats on top, the big button in the middle, power at the bottom.
+    // One screen without scrolling: the big button in the middle, stats and power at the bottom.
     Column(
         Modifier
             .fillMaxSize()
@@ -215,25 +218,6 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
                 onClick = onAddProfile,
             )
         }
-
-        Spacer(Modifier.height(14.dp))
-        StatsRow(
-            visible = state == TunnelUiState.On,
-            sinceMs = since,
-            traffic = Traffic(
-                sessionMb(downMb, session.baseDownMb),
-                sessionMb(upMb, session.baseUpMb),
-                downActive, upActive,
-            ),
-            arrowColor = lerp(
-                lerp(levelColors(PowerLevel.Stable).accent, levelColors(PowerLevel.Balanced).accent, (powerPos.value * 2f).coerceIn(0f, 1f)),
-                levelColors(PowerLevel.Maximum).neon[1],
-                ((powerPos.value - 0.5f) * 2f).coerceIn(0f, 1f),
-            ),
-            ping = ping,
-            onTime = { sessionCard = SessionCard.Time },
-            onPing = { sessionCard = SessionCard.Ping },
-        )
 
         // 2.2.20: кнопка с подписью занимают свободное место между плитками и шкалой
         // мощности; на невысоком экране кнопка уменьшается, шкала остаётся видна.
@@ -287,6 +271,24 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
                 })
             }
         }
+        StatsRow(
+            visible = state == TunnelUiState.On,
+            sinceMs = since,
+            traffic = Traffic(
+                sessionMb(downMb, session.baseDownMb),
+                sessionMb(upMb, session.baseUpMb),
+                downActive, upActive,
+            ),
+            arrowColor = lerp(
+                lerp(levelColors(PowerLevel.Stable).accent, levelColors(PowerLevel.Balanced).accent, (powerPos.value * 2f).coerceIn(0f, 1f)),
+                levelColors(PowerLevel.Maximum).neon[1],
+                ((powerPos.value - 0.5f) * 2f).coerceIn(0f, 1f),
+            ),
+            ping = ping,
+            onTime = { sessionCard = SessionCard.Time },
+            onPing = { sessionCard = SessionCard.Ping },
+        )
+        Spacer(Modifier.height(10.dp))
         PowerCard(
             level = level,
             locked = false,
@@ -499,11 +501,11 @@ private fun StatusLine(state: TunnelUiState, level: PowerLevel, stage: com.wdtt.
 internal fun sessionMb(current: Double?, base: Double): Double? =
     if (current == null && base <= 0.0) null else (current ?: 0.0) + base
 
-private data class Traffic(val downMb: Double?, val upMb: Double?, val downActive: Boolean, val upActive: Boolean)
+internal data class Traffic(val downMb: Double?, val upMb: Double?, val downActive: Boolean, val upActive: Boolean)
 
 /** Uptime, traffic, ping. Space is reserved even when hidden, so the screen does not jump. */
 @Composable
-private fun StatsRow(
+internal fun StatsRow(
     visible: Boolean, sinceMs: Long, traffic: Traffic, arrowColor: Color, ping: Long,
     onTime: () -> Unit = {}, onPing: () -> Unit = {},
 ) {
@@ -526,17 +528,22 @@ private fun StatsRow(
         Modifier
             .widthIn(max = 460.dp)
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
+            .height(IntrinsicSize.Min)
             .graphicsLayer {
                 this.alpha = alpha
                 translationY = (1f - alpha) * 10.dp.toPx()
             },
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 2.2.21: «Время» и «Пинг» открывают подробности сеанса.
-        StatTile("Время", uptime, null, Modifier.weight(1f), onClick = onTime)
-        TrafficTile(traffic, arrowColor, Modifier.weight(1f))
-        StatTile("Пинг", if (ping > 0) "$ping мс" else "—", PingColors.of(ping), Modifier.weight(1f), onClick = onPing)
+        // 2.2.34: строка без плиток; нажатие открывает подробности.
+        StatCell("Пинг", Modifier.weight(1f), onPing) {
+            PingColors.of(ping)?.let { Box(Modifier.size(8.dp).background(it, CircleShape)) }
+            StatValue(if (ping > 0) "$ping мс" else "—")
+        }
+        StatDivider()
+        StatCell("Время", Modifier.weight(1f), onTime) { StatValue(uptime) }
+        StatDivider()
+        TrafficCell(traffic, arrowColor, Modifier.weight(1f))
     }
 }
 
@@ -551,7 +558,7 @@ private fun formatMb(mb: Double): String = when {
  * direction while data moves that way; idle, it fades back.
  */
 @Composable
-private fun TrafficTile(traffic: Traffic, accent: Color, modifier: Modifier) {
+private fun TrafficCell(traffic: Traffic, accent: Color, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val total = traffic.downMb?.let { it + (traffic.upMb ?: 0.0) }
     val motion = rememberMotionScale()
@@ -561,21 +568,13 @@ private fun TrafficTile(traffic: Traffic, accent: Color, modifier: Modifier) {
         infiniteRepeatable(tween((900 / motion.coerceAtLeast(0.01f)).toInt(), easing = LinearEasing), RepeatMode.Restart),
         label = "drift",
     )
-    Column(
-        modifier
-            .tileFrame()
-            // 2.2.18: нажатие — «Статистика» за месяц (Россия / зарубеж).
-            .clickable { TrafficStatsUi.open.value = true }
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text("Трафик", fontSize = 12.sp, color = scheme.onSurfaceVariant)
-        TileValue(total?.let { formatMb(it) } ?: "—")
+    // 2.2.18: нажатие — «Статистика» за месяц (Россия / зарубеж).
+    StatCell("Трафик", modifier, { TrafficStatsUi.open.value = true }) {
         Row(horizontalArrangement = Arrangement.spacedBy((-3).dp)) {
             FlowArrow(down = true, active = traffic.downActive, accent = accent, drift = drift)
             FlowArrow(down = false, active = traffic.upActive, accent = accent, drift = drift)
         }
+        StatValue(total?.let { formatMb(it) } ?: "—")
     }
 }
 
@@ -601,39 +600,21 @@ private fun FlowArrow(down: Boolean, active: Boolean, accent: Color, drift: Floa
 }
 
 @Composable
-private fun StatTile(label: String, value: String, dot: Color?, modifier: Modifier, onClick: (() -> Unit)? = null) {
-    val scheme = MaterialTheme.colorScheme
+private fun StatCell(label: String, modifier: Modifier, onClick: () -> Unit, value: @Composable () -> Unit) {
     Column(
-        modifier
-            .tileFrame()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(label, fontSize = 12.sp, color = scheme.onSurfaceVariant)
-        TileValue(value)
-        Box(Modifier.height(15.dp), contentAlignment = Alignment.Center) {
-            if (dot != null) Box(Modifier.size(8.dp).background(dot, CircleShape))
-        }
+        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { value() }
     }
 }
 
-/** 2.2.23 tile: card fill with a thin edge. */
 @Composable
-private fun Modifier.tileFrame(): Modifier {
-    val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(18.dp)
-    return clip(shape).background(scheme.surface).border(1.dp, scheme.outline, shape)
-}
+private fun StatValue(text: String) =
+    Text(text, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
 
-/** Big number with a small unit: «42 мс» → «42» + «мс». */
 @Composable
-private fun TileValue(text: String) {
-    val scheme = MaterialTheme.colorScheme
-    val cut = text.lastIndexOf(' ')
-    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(if (cut > 0) text.substring(0, cut) else text, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = scheme.onSurface, maxLines = 1)
-        if (cut > 0) Text(text.substring(cut + 1), fontSize = 12.sp, color = scheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(bottom = 3.dp))
-    }
-}
+private fun StatDivider() =
+    Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical = 10.dp).background(MaterialTheme.colorScheme.outline))
