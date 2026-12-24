@@ -333,12 +333,7 @@ func WorkerGroup(
 						strings.Contains(errStrLower, "attribute not found")
 					isTurnQuota := strings.Contains(errStrLower, "quota") || strings.Contains(errStr, "486")
 					quotaRetry = isTurnQuota
-					turnCredRefreshNeeded := !isTurnQuota && (turnAllocAttrMissing ||
-						strings.Contains(errStrLower, "turn allocate auth") ||
-						strings.Contains(errStrLower, "invalid credential") ||
-						strings.Contains(errStrLower, "stale nonce") ||
-						strings.Contains(errStrLower, "allocation mismatch") ||
-						strings.Contains(errStrLower, "error 508"))
+					turnCredRefreshNeeded := !isTurnQuota && (turnAllocAttrMissing || turnCredsRejected(errStrLower))
 
 					if hint := workerErrorHint(sessErr); hint != "" {
 						errStr += " | " + hint
@@ -505,3 +500,15 @@ var deadHashes sync.Map
 
 func markDeadHash(h string)    { deadHashes.Store(h, true) }
 func isDeadHash(h string) bool { _, ok := deadHashes.Load(h); return ok }
+
+// turnCredsRejected: relay не принял ключи (кончился их срок или отозваны) —
+// без новых поток повторяет отказ без конца (журнал 24.12: 401 после 7,5 часов).
+func turnCredsRejected(errLower string) bool {
+	for _, s := range []string{"error 401", "turn allocate auth", "invalid credential",
+		"stale nonce", "allocation mismatch", "error 508"} {
+		if strings.Contains(errLower, s) {
+			return true
+		}
+	}
+	return false
+}
