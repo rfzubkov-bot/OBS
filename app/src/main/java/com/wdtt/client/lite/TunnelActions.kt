@@ -124,7 +124,7 @@ object TunnelActions {
             settings.saveManualPortsEnabled(false)
         }
         AutoPower.apply(context)
-        settings.saveWorkersPerHash(LiteSettings(context).powerLevel.first().workers)
+        settings.saveWorkersPerHash(AutoPower.workers(LiteSettings(context)))
     }
 
     /**

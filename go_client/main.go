@@ -171,7 +171,7 @@ func main() {
 		scanner := bufio.NewScanner(os.Stdin)
 		for scanner.Scan() {
 			line := strings.TrimSpace(scanner.Text())
-			if !strings.Contains(line, "error:tunnel stopped") {
+			if !strings.Contains(line, "error:tunnel stopped") && !strings.HasPrefix(line, "GROUPS ") {
 				log.Printf("[STDIN] %s", line)
 			}
 			switch {
@@ -199,6 +199,10 @@ func main() {
 				setNetType(strings.TrimPrefix(line, "NET_TYPE "))
 			case strings.HasPrefix(line, "GROUPS "):
 				n, err := strconv.Atoi(strings.TrimPrefix(line, "GROUPS "))
+				// Напрямую потоки VK трафик не везут — лишние группы не будим.
+				if routeDirect.Load() {
+					n = 1
+				}
 				if err == nil && n >= 0 && idleKeepWorkers.Load() > 0 && idlePark.limitTo(n) {
 					active := idlePark.activeWorkers()
 					health.setTotal(active)
@@ -689,7 +693,7 @@ func main() {
 			// Группы после первой экономия может усыпить (IDLE_ON) и разбудить
 			// (IDLE_OFF) — тогда группа запускается заново, без очереди групп.
 			for {
-				gctx, gcancel := context.WithCancel(ctx)
+				gctx, gcancel := context.WithCancel(context.WithValue(ctx, drainKey{}, idlePark.drainFlag(groupID)))
 				if idlePark.register(groupID, gcancel) {
 					WorkerGroup(gctx, groupID, startHashIndex, tp, peer, disp, localPort,
 						false, nil, workerIds, &pauseFlag, *deviceID, *connPassword, stats, waitR, sigR)

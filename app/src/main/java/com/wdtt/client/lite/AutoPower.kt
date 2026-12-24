@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.first
 object AutoPower {
     private const val LOW_BATTERY = 20
     private const val HEAVY_BPS = 1_000_000L // байт/с: идёт скачивание
+    private const val HEAVY_SAMPLES = 3      // замеры по 5 с подряд
     private const val QUIET_BPS = 50_000L    // ниже — покой
     private const val HOLD_MS = 60_000L      // вниз переключаемся не раньше, чем через минуту
 
@@ -23,9 +24,12 @@ object AutoPower {
     class Load(start: Long) {
         private var lastHeavy = start - HOLD_MS
         private var lastBusy = start
+        private var heavyInRow = 0
 
         fun level(now: Long, bps: Long, saving: Boolean): PowerLevel {
-            if (bps >= HEAVY_BPS) lastHeavy = now
+            // Короткий всплеск (открыли страницу) — не скачивание.
+            heavyInRow = if (bps >= HEAVY_BPS) heavyInRow + 1 else 0
+            if (heavyInRow >= HEAVY_SAMPLES || (heavyInRow > 0 && now - lastHeavy < HOLD_MS)) lastHeavy = now
             if (bps >= QUIET_BPS) lastBusy = now
             return when {
                 saving -> PowerLevel.Stable
@@ -47,6 +51,10 @@ object AutoPower {
         )
     }
 
+    /** Сколько потоков запускать: в «Авто» все, лишние усыпляются по нагрузке. */
+    suspend fun workers(lite: LiteSettings): Int =
+        if (lite.powerAuto.first()) PowerLevel.Maximum.workers else lite.powerLevel.first().workers
+
     /**
      * В «Авто» клиент запускается со всеми потоками, лишние усыпляет
      * TunnelManager.startAutoWatch. [reconnect] false — потоки всё равно сейчас
@@ -55,10 +63,8 @@ object AutoPower {
     suspend fun apply(context: Context, reconnect: Boolean = true) {
         val lite = LiteSettings(context)
         if (!lite.powerAuto.first()) return
-        val level = PowerLevel.Maximum
-        if (level == lite.powerLevel.first()) return
-        lite.savePowerLevel(level)
-        SettingsStore(context).saveWorkersPerHash(level.workers)
-        if (reconnect) TunnelManager.changeWorkers(level.workers) else TunnelManager.presetWorkers(level.workers)
+        val workers = PowerLevel.Maximum.workers
+        SettingsStore(context).saveWorkersPerHash(workers)
+        if (reconnect) TunnelManager.changeWorkers(workers) else TunnelManager.presetWorkers(workers)
     }
 }

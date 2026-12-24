@@ -473,6 +473,8 @@ func (r *directRoute) toVK(now time.Time, reason string, vkCount int) {
 
 // SetRoute выбирает маршрут: true — прямые потоки, false — потоки VK.
 // Возвращает true, если выбор изменился.
+var routeDirect atomic.Bool // копия useDirect для команд из stdin
+
 func (d *Dispatcher) SetRoute(direct bool) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -480,6 +482,7 @@ func (d *Dispatcher) SetRoute(direct bool) bool {
 		return false
 	}
 	d.useDirect = direct
+	routeDirect.Store(direct)
 	d.rebuildLocked()
 	return true
 }

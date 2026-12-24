@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // Экономия в простое (2.1.7): приложение командами IDLE_ON / IDLE_OFF усыпляет
@@ -17,12 +18,53 @@ type idleCtl struct {
 	stopped map[int]bool // группы, остановленные паузой (а не завершившиеся сами)
 	cancels map[int]context.CancelFunc
 	wake    chan struct{} // закрывается при каждом изменении limit
+	// Плавное усыпление (2.2.35): группа сначала перестаёт получать трафик
+	// (drain), и только через delay её сессии закрываются.
+	delay time.Duration
+	drain map[int]*atomic.Bool
 }
 
-var idlePark = newIdleCtl()
+const idleDrainDelay = 3 * time.Second
+
+var idlePark = func() *idleCtl {
+	c := newIdleCtl()
+	c.delay = idleDrainDelay
+	return c
+}()
+
+// drainKey — ключ контекста группы: сессии читают по нему, что пора отдать трафик.
+type drainKey struct{}
+
+func isDraining(ctx context.Context) bool {
+	f, _ := ctx.Value(drainKey{}).(*atomic.Bool)
+	return f != nil && f.Load()
+}
+
+func (c *idleCtl) drainFlag(group int) *atomic.Bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.flagLocked(group)
+}
+
+func (c *idleCtl) flagLocked(group int) *atomic.Bool {
+	f := c.drain[group]
+	if f == nil {
+		f = &atomic.Bool{}
+		c.drain[group] = f
+	}
+	return f
+}
+
+func (c *idleCtl) stopLocked(group int) {
+	if cancel := c.cancels[group]; cancel != nil && !c.allowed(group) {
+		c.stopped[group] = true
+		cancel()
+		delete(c.cancels, group)
+	}
+}
 
 func newIdleCtl() *idleCtl {
-	return &idleCtl{stopped: map[int]bool{}, cancels: map[int]context.CancelFunc{}, wake: make(chan struct{})}
+	return &idleCtl{drain: map[int]*atomic.Bool{}, stopped: map[int]bool{}, cancels: map[int]context.CancelFunc{}, wake: make(chan struct{})}
 }
 
 // Сколько потоков всего и сколько остаётся в простое (первая группа); main
@@ -51,6 +93,7 @@ func (c *idleCtl) register(group int, cancel context.CancelFunc) bool {
 		c.stopped[group] = true
 		return false
 	}
+	c.flagLocked(group).Store(false)
 	c.cancels[group] = cancel
 	return true
 }
@@ -69,11 +112,18 @@ func (c *idleCtl) limitTo(n int) bool {
 		return false
 	}
 	c.limit = n
-	for id, cancel := range c.cancels {
-		if !c.allowed(id) {
-			c.stopped[id] = true
-			cancel()
-			delete(c.cancels, id)
+	for id := range c.cancels {
+		c.flagLocked(id).Store(!c.allowed(id))
+		switch {
+		case c.allowed(id):
+		case c.delay == 0:
+			c.stopLocked(id)
+		default:
+			time.AfterFunc(c.delay, func() {
+				c.mu.Lock()
+				c.stopLocked(id)
+				c.mu.Unlock()
+			})
 		}
 	}
 	close(c.wake)

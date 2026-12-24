@@ -8,10 +8,12 @@ class AutoPowerTest {
     fun levelFollowsLoad() {
         val load = AutoPower.Load(0)
         assertEquals(PowerLevel.Balanced, load.level(5_000, 200_000, false))
-        assertEquals(PowerLevel.Maximum, load.level(10_000, 2_000_000, false))
+        assertEquals(PowerLevel.Balanced, load.level(10_000, 2_000_000, false))
+        assertEquals(PowerLevel.Balanced, load.level(15_000, 2_000_000, false))
+        assertEquals(PowerLevel.Maximum, load.level(20_000, 2_000_000, false))
         assertEquals(PowerLevel.Maximum, load.level(60_000, 0, false))
-        assertEquals(PowerLevel.Stable, load.level(75_000, 0, false))
-        assertEquals(PowerLevel.Stable, load.level(80_000, 2_000_000, true))
+        assertEquals(PowerLevel.Stable, load.level(85_000, 0, false))
+        assertEquals(PowerLevel.Stable, load.level(90_000, 2_000_000, true))
     }
 
     @Test

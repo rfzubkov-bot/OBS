@@ -86,3 +86,24 @@ func TestIdleLimit(t *testing.T) {
 		t.Fatal("группа 3 должна запуститься заново")
 	}
 }
+
+func TestIdleDrainBeforeStop(t *testing.T) {
+	c := newIdleCtl()
+	c.delay = 30 * time.Millisecond
+	gctx, cancel := context.WithCancel(context.WithValue(context.Background(), drainKey{}, c.drainFlag(2)))
+	c.register(2, cancel)
+	c.limitTo(1)
+	if gctx.Err() != nil || !isDraining(gctx) {
+		t.Fatal("сначала отдаём трафик, сессию не закрываем")
+	}
+	c.limitTo(0)
+	time.Sleep(60 * time.Millisecond)
+	if gctx.Err() != nil || isDraining(gctx) {
+		t.Fatal("передумали — группа работает дальше")
+	}
+	c.limitTo(1)
+	time.Sleep(60 * time.Millisecond)
+	if gctx.Err() == nil {
+		t.Fatal("после паузы сессия закрывается")
+	}
+}

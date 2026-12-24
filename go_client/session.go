@@ -592,6 +592,10 @@ func RunSession(
 					return
 				}
 				st := planner.step(now, lowPowerMode.Load())
+				draining := isDraining(sessCtx)
+				if draining {
+					st.slow = true // группа засыпает: трафик идёт мимо, потом сессия закроется
+				}
 				if st.dead {
 					log.Printf("[ВОРКЕР #%d] Сервер не отвечает %d с — поток мёртв, переподключаем", sessionID, int(st.silent.Seconds()))
 					select {
@@ -601,7 +605,8 @@ func RunSession(
 					sessCancel()
 					return
 				}
-				if d.SetSlow(slot, st.slow) {
+				switched := d.SetSlow(slot, st.slow)
+				if switched && !draining {
 					if st.slow {
 						quarantineLog.note(true, fmt.Sprintf("#%d (%.1f с)", sessionID, st.unanswered.Seconds()))
 					} else {
@@ -610,7 +615,7 @@ func RunSession(
 				}
 				// Поток сменил роль (direct_route.go): сразу keepalive, чтобы сервер
 				// узнал, слать ли по нему входящий трафик.
-				kick := slot.kick.Swap(false)
+				kick := slot.kick.Swap(false) || (switched && draining)
 				if !st.sendKeepalive && !kick {
 					continue
 				}

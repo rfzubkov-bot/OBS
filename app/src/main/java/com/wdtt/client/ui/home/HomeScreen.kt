@@ -312,7 +312,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
                 scope.launch {
                     lite.savePowerAuto(on)
                     AutoPower.apply(context, reconnect = false)
-                    if (running) TunnelManager.changeWorkers(lite.powerLevel.first().workers, force = true)
+                    if (running) TunnelManager.changeWorkers(AutoPower.workers(lite), force = true)
                 }
             },
         )

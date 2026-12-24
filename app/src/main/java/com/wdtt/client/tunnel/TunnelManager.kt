@@ -2726,7 +2726,9 @@ object TunnelManager {
 
     /** 2.2.33: «Авто» — по скорости трафика оставляет 1, 2 или все группы потоков, без переподключения. */
     fun startAutoWatch(context: android.content.Context): Job = scope.launch {
-        val auto = com.wdtt.client.lite.LiteSettings(context).powerAuto
+        val lite = com.wdtt.client.lite.LiteSettings(context)
+        val auto = lite.powerAuto
+        var shown: com.wdtt.client.lite.PowerLevel? = null
         var load: com.wdtt.client.lite.AutoPower.Load? = null
         var lastBytes = uidBytes()
         var lastAt = android.os.SystemClock.elapsedRealtime()
@@ -2741,12 +2743,18 @@ object TunnelManager {
                 com.wdtt.client.lite.ProxyLinks.isProxyLink(p.connectionPassword) || !auto.first()
             ) {
                 load = null
+                shown = null
                 continue
             }
             val current = load ?: com.wdtt.client.lite.AutoPower.Load(now).also { load = it }
             val level = current.level(now, bps, com.wdtt.client.lite.AutoPower.saving(context))
             val groups = if (level == com.wdtt.client.lite.PowerLevel.Maximum) 0 else level.workers / IDLE_WORKERS
             writeGoCommand("GROUPS $groups") // повтор клиент пропускает
+            // Главный экран и виджет показывают уровень, который сейчас действует.
+            if (level != shown) {
+                lite.savePowerLevel(level)
+                shown = level
+            }
         }
     }
 
