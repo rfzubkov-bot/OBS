@@ -242,6 +242,8 @@ object TunnelManager {
     /** Лимит на один шаг схемы (кроме Потоков и Капчи). */
     private const val PIPELINE_STEP_TIMEOUT_MS = 10_000L
     private const val PIPELINE_RAW_STEP_TIMEOUT_MS = 25_000L
+    /** 2.2.40: одна попытка рукопожатия — 8 с, нужно несколько (журнал 24.12, 19:53, белые списки). */
+    private const val PIPELINE_DTLS_STEP_TIMEOUT_MS = 40_000L
     /** Вход в несколько звонков через аккаунт VK может занять дольше. */
     private const val PIPELINE_VK_STEP_TIMEOUT_MS = 30_000L
     /** Инкремент → MainActivity / SettingsTab открывают диалог ⚙️ настроек. */
@@ -3002,6 +3004,7 @@ object TunnelManager {
     private fun pipelineTimeoutFor(step: ConnectionStep): Long = when (step) {
         ConnectionStep.VK -> PIPELINE_VK_STEP_TIMEOUT_MS
         ConnectionStep.RAW -> PIPELINE_RAW_STEP_TIMEOUT_MS
+        ConnectionStep.DTLS -> PIPELINE_DTLS_STEP_TIMEOUT_MS
         else -> PIPELINE_STEP_TIMEOUT_MS
     }
 
