@@ -58,6 +58,8 @@ object TunnelManager {
     private var wrapAuthTimeoutCount = 0
     private var processStartedAtMs = 0L
     private var lastActiveAtMs = 0L
+    // 2.2.38: в этой сессии туннель уже работал — значит, пароль верный.
+    @Volatile private var sessionConnected = false
     private var lastStatsReceivedAtMs = 0L
     @Volatile private var lastUplinkMb = 0.0
     @Volatile private var lastDownlinkMb = 0.0
@@ -217,6 +219,7 @@ object TunnelManager {
         // Время сеанса, а не текущего запуска клиента: перезапуски его не обнуляют.
         connectedSinceMs.value = if (value) com.wdtt.client.lite.SessionTracker.onRunning(now) else 0L
         if (!value) linkProblem.value = null
+        if (!value) sessionConnected = false
         if (!value) {
             resetLiveStats()
             com.wdtt.client.lite.ProfileStatusClient.tunnelReady = false
@@ -1255,6 +1258,7 @@ object TunnelManager {
                                 linkProblem.value = null
                                 lastActiveAtMs = now
                                 wrapAuthTimeoutCount = 0
+                                sessionConnected = true
                                 if (connectionPipeline.value.failed == null) {
                                     finishConnectionPipeline()
                                 }
@@ -1851,6 +1855,8 @@ object TunnelManager {
                         processStartedAtMs > 0L &&
                         System.currentTimeMillis() - processStartedAtMs > 30_000 &&
                         lastActiveAtMs == 0L &&
+                        // Сервер молчит после перезапуска — ждём, а не выключаем VPN (журнал 24.12, 17:47).
+                        !sessionConnected &&
                         !ManlCaptchaWebViewManager.isCaptchaPending
                     ) {
                         // Если проверка соединения уже назвала причину — говорим её,
