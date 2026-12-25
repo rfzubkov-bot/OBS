@@ -23,3 +23,13 @@ internal class RestartLimiter(
         done.addLast(now)
     }
 }
+
+/** 2.2.43: что делать, когда шаг подключения не уложился в своё время. */
+internal enum class StepTimeoutAction { IGNORE, KEEP_TRYING, STOP }
+
+/** Работающий туннель не трогаем; живой клиент повторяет сам; без клиента ждать нечего. */
+internal fun stepTimeoutAction(connected: Boolean, clientAlive: Boolean): StepTimeoutAction = when {
+    connected -> StepTimeoutAction.IGNORE
+    clientAlive -> StepTimeoutAction.KEEP_TRYING
+    else -> StepTimeoutAction.STOP
+}

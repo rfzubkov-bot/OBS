@@ -1,5 +1,7 @@
 package com.wdtt.client
 
+import com.wdtt.client.tunnel.StepTimeoutAction
+import com.wdtt.client.tunnel.stepTimeoutAction
 import android.annotation.SuppressLint
 import android.content.Context
 import kotlinx.coroutines.CancellationException
@@ -246,6 +248,7 @@ object TunnelManager {
     private const val PIPELINE_DTLS_STEP_TIMEOUT_MS = 40_000L
     /** Вход в несколько звонков через аккаунт VK может занять дольше. */
     private const val PIPELINE_VK_STEP_TIMEOUT_MS = 30_000L
+    private const val SLOW_RECOVERY_MS = 5 * 60_000L
     /** Инкремент → MainActivity / SettingsTab открывают диалог ⚙️ настроек. */
     val openAppSettingsRequest = MutableStateFlow(0L)
 
@@ -1536,6 +1539,7 @@ object TunnelManager {
                                 failConnectionPipeline(ConnectionStep.RAW)
                                 updateLog("rawtun_conf_error", "[RAW] Некорректный конфиг от сервера или нет контекста", 99, true)
                             } else {
+                                sessionConnected = true
                                 scope.launch(Dispatchers.Main) {
                                     try {
                                         RawTunEngine.start(rawCtx, ip, dnsCsv, mtu, rawTunSockName)
@@ -1588,6 +1592,7 @@ object TunnelManager {
                             collectingConfig = false
                             val configStr = configBuilder.toString().trim()
                             config.value = configStr
+                            sessionConnected = true
 
                             if (currentParams?.isSocksMode == true || bridgeActive) {
                                 // Userspace WG + SOCKS поднимает Go; Android VPN не трогаем.
@@ -1824,6 +1829,7 @@ object TunnelManager {
         val appCtx = context.applicationContext
         watchdogJob = scope.launch {
             var zeroWorkersSince = 0L
+            var passwordChecked = false
             delay(10_000) // Даём 10 сек на старт
             while (isActive && running.value) {
                 noteAliveTick(appCtx)
@@ -1853,6 +1859,7 @@ object TunnelManager {
                     if (zeroWorkersSince == 0L) {
                         zeroWorkersSince = System.currentTimeMillis()
                     } else if (
+                        !passwordChecked &&
                         wrapAuthTimeoutCount >= 3 &&
                         processStartedAtMs > 0L &&
                         System.currentTimeMillis() - processStartedAtMs > 30_000 &&
@@ -1861,16 +1868,17 @@ object TunnelManager {
                         !sessionConnected &&
                         !ManlCaptchaWebViewManager.isCaptchaPending
                     ) {
-                        // Если проверка соединения уже назвала причину — говорим её,
-                        // а не гадаем про пароль.
-                        val diagVerdict = diagnostics.value.verdict
-                        val reason = if (diagVerdict != null && diagVerdict.severity != DiagSeverity.OK) {
-                            "${diagVerdict.title}. Воркеры остановлены."
-                        } else {
-                            "\uD83D\uDD12 Неверный пароль подключения или несовместимый WRAP. Воркеры остановлены."
+                        // 2.2.43: молчащий сервер выглядит так же, как неверный пароль
+                        // (WRAP не расшифрован). Останавливаемся, только если сервер сам отказал.
+                        passwordChecked = true
+                        if (diagnostics.value.isFatalPasswordVerdict ||
+                            com.wdtt.client.lite.ProfileStatusClient.check(appCtx, params.peer, params.connectionPassword) ==
+                            com.wdtt.client.lite.ProfileStatusClient.Check.Rejected
+                        ) {
+                            handleCriticalError("\uD83D\uDD12 Сервер не принял пароль подключения, или срок подписки истёк. Воркеры остановлены.")
+                            return@launch
                         }
-                        handleCriticalError(reason)
-                        return@launch
+                        com.wdtt.client.lite.RawLog.add("[КЛИЕНТ] Сервер не отвечает, но пароль не отклонён — продолжаю попытки")
                     } else if (System.currentTimeMillis() - zeroWorkersSince > 90_000 && !ManlCaptchaWebViewManager.isCaptchaPending) {
                         // Нет интернета и мимо VPN — перезапуск ничего не даст, а на
                         // перезапуске без DNS раньше выключался VPN. Ждём, проверяя
@@ -1978,16 +1986,26 @@ object TunnelManager {
         }
     }
 
-    /** 2.2.21: восстановить подключение не вышло [MAX_FAILED_RECOVERIES] раз подряд — останавливаемся. */
-    private fun giveUpRecovery(context: Context) {
-        recoveryFailStreak = 0
-        val msg = "Не удалось восстановить подключение после $MAX_FAILED_RECOVERIES попыток. Проверьте интернет и подключитесь снова."
-        com.wdtt.client.lite.RawLog.add("[КЛИЕНТ] $MAX_FAILED_RECOVERIES попыток восстановления подряд без готового потока — останавливаю подключение")
-        updateLog("recovery_give_up", msg, 99, true)
-        lastFatalError.value = msg
+    /**
+     * 2.2.43: [MAX_FAILED_RECOVERIES] перезапусков подряд без готового потока — сервер
+     * лежит. VPN не выключаем (журнал 25.12: до утра без связи), а повторяем раз в 5 мин.
+     */
+    private fun slowRecovery(context: Context, params: TunnelParams, reason: String, preserveVpn: Boolean) {
+        recoveryFailStreak = MAX_FAILED_RECOVERIES - 1
+        linkProblem.value = "Сервер не отвечает. Повтор через ${SLOW_RECOVERY_MS / 60_000} мин"
+        com.wdtt.client.lite.RawLog.add(
+            "[КЛИЕНТ] $MAX_FAILED_RECOVERIES попыток восстановления подряд без готового потока — VPN не выключаю, повтор через ${SLOW_RECOVERY_MS / 60_000} мин"
+        )
         reconnectRetryJob?.cancel()
-        scope.launch(Dispatchers.Main) {
-            TunnelControl.stop(context.applicationContext, "$MAX_FAILED_RECOVERIES неудачных попыток восстановления подряд")
+        reconnectRetryJob = scope.launch {
+            delay(SLOW_RECOVERY_MS)
+            if (currentParams == null) return@launch
+            if (activeWorkers.value > 0) {
+                // Клиент поднялся сам; сторож завершился перед этой паузой.
+                startWatchdog(context, params)
+            } else {
+                reconnectAll(reason, force = true, preserveVpn = preserveVpn)
+            }
         }
     }
 
@@ -2035,12 +2053,12 @@ object TunnelManager {
                 lastRestartElapsedMs = android.os.SystemClock.elapsedRealtime()
                 reconnectCount++
                 // 2.2.21: 10 перезапусков подряд, и ни один поток так и не стал готов —
-                // дальше пробовать бессмысленно, только батарея и непонятное «Переподключение…».
+                // дальше пробуем редко, чтобы не тратить батарею.
                 if (++recoveryFailStreak > MAX_FAILED_RECOVERIES) {
                     // 2.2.22: без интернета (звонок, сеть без трафика) не останавливаемся —
-                    // повторяем, пока сеть не оживёт; стоп, только если интернет есть.
+                    // повторяем, пока сеть не оживёт; реже — только если интернет есть.
                     if (com.wdtt.client.lite.InternetCheck.direct()) {
-                        giveUpRecovery(context)
+                        slowRecovery(context, params, reason, preserveVpn)
                         return@launch
                     }
                     recoveryFailStreak = MAX_FAILED_RECOVERIES
@@ -3010,6 +3028,8 @@ object TunnelManager {
 
     private fun armPipelineStepTimeout(step: ConnectionStep?) {
         cancelPipelineStepTimeout()
+        // Туннель уже работал: новые потоки (пробуждение запасных) — не подключение (журнал 25.12, 02:00).
+        if (sessionConnected) return
         if (step == null || step == ConnectionStep.DONE) return
         // Много потоков поднимаются постепенно; капча / вход по аккаунту VK ждут пользователя.
         if (step == ConnectionStep.WORKERS || step == ConnectionStep.CAPTCHA) return
@@ -3020,7 +3040,16 @@ object TunnelManager {
             delay(timeoutMs)
             val state = connectionPipeline.value
             if (!state.visible || state.failed != null || state.current != step) return@launch
-            onPipelineStepTimeout(step, timeoutMs)
+            when (stepTimeoutAction(sessionConnected, process?.isAlive == true)) {
+                StepTimeoutAction.IGNORE -> Unit
+                StepTimeoutAction.KEEP_TRYING -> updateLog(
+                    "pipeline_timeout",
+                    "[СХЕМА] Шаг «${step.label}» не завершился за ${timeoutMs / 1000} с — попытки продолжаются",
+                    99,
+                    true,
+                )
+                StepTimeoutAction.STOP -> onPipelineStepTimeout(step, timeoutMs)
+            }
         }
     }
 
