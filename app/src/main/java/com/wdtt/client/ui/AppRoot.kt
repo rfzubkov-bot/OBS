@@ -45,7 +45,10 @@ fun AppRoot(settingsStore: SettingsStore) {
     val updateScope = androidx.compose.runtime.rememberCoroutineScope()
     // 2.2.45: и при возврате в приложение, не только при создании экрана.
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) {
-        updateScope.launch { com.wdtt.client.lite.AppUpdate.checkIfDue(context) }
+        updateScope.launch {
+            com.wdtt.client.lite.AppUpdate.checkIfDue(context)
+            com.wdtt.client.lite.AppUpdate.autoInstall(context)
+        }
     }
     val lite = androidx.compose.runtime.remember { com.wdtt.client.lite.LiteSettings(context) }
     val glassOn by lite.liquidGlass.collectAsState(true)

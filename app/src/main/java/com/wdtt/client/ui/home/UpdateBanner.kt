@@ -23,10 +23,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -35,11 +33,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.wdtt.client.lite.AppUpdate
 import com.wdtt.client.lite.LiteSettings
-import com.wdtt.client.lite.RawLog
 import com.wdtt.client.ui.components.control.ArdttButton
 import com.wdtt.client.ui.components.control.ArdttButtonSize
 import com.wdtt.client.ui.components.control.ArdttButtonVariant
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -54,44 +50,12 @@ fun UpdateBanner(modifier: Modifier = Modifier) {
     val lite = remember { LiteSettings(context) }
     val release by AppUpdate.available.collectAsState()
     val postponed by lite.updatePostponed.collectAsState(null)
-    var progress by remember { mutableStateOf<Float?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val progress by AppUpdate.progress.collectAsState()
+    val error by AppUpdate.error.collectAsState()
     val r = release
     val hidden = r == null || postponed?.let { (v, until) -> v == r.version && System.currentTimeMillis() < until } == true
 
-    suspend fun install(rel: AppUpdate.Release) {
-        error = null
-        progress = 0f
-        AppUpdate.download(context, rel).collect { d ->
-            when (d) {
-                is AppUpdate.Download.Progress -> progress = d.fraction
-                is AppUpdate.Download.Done -> {
-                    // Установка закрывает приложение и оборвала бы установку сервера.
-                    com.wdtt.client.servers.SshDeployer.progress.first { !it.running }
-                    AppUpdate.markAuto(context, rel.version)
-                    progress = null
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        runCatching { com.wdtt.client.lite.AppUpdateWorker.installSilently(context, d.file, rel.version) }
-                    }.onFailure { AppUpdate.install(context, d.file) }
-                }
-                is AppUpdate.Download.Error -> { progress = null; error = d.message }
-            }
-        }
-    }
-
-    // 2.2.45: найденная версия скачивается и ставится сама.
-    LaunchedEffect(r?.version) {
-        val rel = r ?: return@LaunchedEffect
-        val later = lite.updatePostponed.first()
-        if (later != null && later.first == rel.version && System.currentTimeMillis() < later.second) return@LaunchedEffect
-        if (progress != null || !AppUpdate.autoDue(context, rel.version)) return@LaunchedEffect
-        if (!AppUpdate.canInstall(context)) {
-            error = "Для обновления нужно разрешение на установку приложений."
-            return@LaunchedEffect
-        }
-        RawLog.add("[UPDATE] автоматическая загрузка ${rel.version}")
-        install(rel)
-    }
+    LaunchedEffect(r?.version) { AppUpdate.autoInstall(context) }
 
     AnimatedVisibility(
         visible = !hidden,
@@ -135,11 +99,11 @@ fun UpdateBanner(modifier: Modifier = Modifier) {
                     enabled = progress == null,
                     onClick = {
                         if (!AppUpdate.canInstall(context)) {
-                            error = "Разрешите OBS устанавливать приложения и нажмите «Обновить» ещё раз."
+                            AppUpdate.error.value = "Разрешите OBS устанавливать приложения и нажмите «Обновить» ещё раз."
                             AppUpdate.openInstallPermission(context)
                             return@ArdttButton
                         }
-                        scope.launch { install(rel) }
+                        AppUpdate.downloadAndInstall(context, rel)
                     },
                     modifier = Modifier.weight(1f),
                 )

@@ -15,9 +15,9 @@ import javax.net.ssl.SSLHandshakeException
 class Release2213Test {
     @Test fun updateCheckResultIsReusedForTenMinutesUnlessForced() {
         val now = 1_000_000_000L
-        assertTrue(AppUpdate.reusable(now - 60_000, now, force = false))
+        assertTrue(AppUpdate.reusable(now - 30_000, now, force = false))
         assertFalse(AppUpdate.reusable(now - AppUpdate.CHECK_REUSE_MS, now, force = false))
-        assertFalse(AppUpdate.reusable(now - 60_000, now, force = true))
+        assertFalse(AppUpdate.reusable(now - 30_000, now, force = true))
         assertFalse(AppUpdate.reusable(0, now, force = false))
     }
 

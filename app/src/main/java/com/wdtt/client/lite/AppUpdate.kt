@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -70,7 +71,7 @@ object AppUpdate {
 
     /**
      * 2.2.17: обновления проверяются только при открытии приложения (и кнопкой «Проверить»):
-     * фоновая задача отключена. Повтор чаще раза в 10 минут не идёт в сеть (время — на диске).
+     * фоновая задача отключена. Повтор чаще раза в минуту не идёт в сеть (время — на диске).
      */
     suspend fun checkIfDue(context: Context) {
         lastAutoCheckMs = System.currentTimeMillis()
@@ -85,7 +86,8 @@ object AppUpdate {
      * now one check runs at a time, callers that come while it runs get its result, and a result is reused
      * for [CHECK_REUSE_MS] unless the user presses «Проверить».
      */
-    internal const val CHECK_REUSE_MS = 10 * 60_000L
+    // 2.2.47: было 10 минут — релиз, вышедший сразу после проверки, при открытии не находился (журнал 25.12).
+    internal const val CHECK_REUSE_MS = 60_000L
     private const val CHECK_TIMEOUT_MS = 90_000L
     private val checkLock = kotlinx.coroutines.sync.Mutex()
     @Volatile private var lastCheck: Check? = null
@@ -152,7 +154,7 @@ object AppUpdate {
         recent(force)?.let { return it }
         val disk = context.applicationContext.getSharedPreferences(PREFS_CHECK, Context.MODE_PRIVATE)
         if (skipByDisk(source, disk.getLong("last_ms", 0L), System.currentTimeMillis(), force)) {
-            return lastCheck ?: Check.UpToDate
+            return lastCheck ?: restoreFound(context) ?: Check.UpToDate
         }
         val startedWaiting = System.currentTimeMillis()
         return checkLock.withLock {
@@ -160,14 +162,16 @@ object AppUpdate {
             lastCheck?.takeIf { lastCheckMs >= startedWaiting }?.let { return@withLock it }
             recent(force)?.let { return@withLock it }
             if (skipByDisk(source, disk.getLong("last_ms", 0L), System.currentTimeMillis(), force)) {
-                return@withLock lastCheck ?: Check.UpToDate
+                return@withLock lastCheck ?: restoreFound(context) ?: Check.UpToDate
             }
             // Время — на диск до проверки: параллельные и повторные запуски её не повторят.
             disk.edit().putLong("last_ms", System.currentTimeMillis()).commit()
             RawLog.add("[UPDATE] проверка обновлений: $source (pid ${android.os.Process.myPid()})")
-            val result = kotlinx.coroutines.withTimeoutOrNull(CHECK_TIMEOUT_MS) { checkNow(context) } ?: Check.Failed.also {
+            val checked = kotlinx.coroutines.withTimeoutOrNull(CHECK_TIMEOUT_MS) { checkNow(context) } ?: Check.Failed.also {
                 RawLog.add("[UPDATE] проверка не уложилась в ${CHECK_TIMEOUT_MS / 1000} с")
             }
+            if (checked != Check.Failed) saveFound(context, (checked as? Check.Available)?.release)
+            val result = if (checked == Check.Failed) restoreFound(context) ?: checked else checked
             lastCheck = result
             lastCheckMs = System.currentTimeMillis()
             result
@@ -183,7 +187,8 @@ object AppUpdate {
             }
             // GitHub first: on equal versions its release (notes, page) wins.
             val found = listOfNotNull(github) + servers
-            if (found.isEmpty() && github == null) return@withContext Check.Failed
+            // Без ответа GitHub старая версия на своём сервере ещё не значит, что новой нет.
+            if (github == null && found.none { isNewer(installed, it.version) }) return@withContext Check.Failed
             val release = found.filter { isNewer(installed, it.version) }.maxWithOrNull { a, b ->
                 if (isNewer(a.version, b.version)) 1 else if (isNewer(b.version, a.version)) -1 else 0
             } ?: found.firstOrNull() ?: return@withContext Check.UpToDate.also { available.value = null }
@@ -199,6 +204,81 @@ object AppUpdate {
             RawLog.add("[UPDATE] check failed: ${e.javaClass.simpleName}: ${e.message}")
             Check.Failed
         }
+    }
+
+    private const val KEY_FOUND = "found"
+
+    /** Найденная версия на диске: переживает закрытие приложения до установки. */
+    internal fun saveFound(context: Context, r: Release?) {
+        val json = r?.let {
+            JSONObject().put("version", it.version).put("notes", it.notes).put("apkName", it.apkName)
+                .put("apkUrl", it.apkUrl).put("sumsUrl", it.sumsUrl ?: "").put("pageUrl", it.pageUrl).toString()
+        }
+        context.getSharedPreferences(PREFS_CHECK, Context.MODE_PRIVATE).edit().putString(KEY_FOUND, json).apply()
+    }
+
+    /** Сохранённая версия, если она новее установленной. */
+    internal fun restoreFound(context: Context): Check.Available? {
+        val j = context.getSharedPreferences(PREFS_CHECK, Context.MODE_PRIVATE).getString(KEY_FOUND, null)
+            ?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
+        val r = Release(
+            j.optString("version"), j.optString("notes"), j.optString("apkName"), j.optString("apkUrl"),
+            j.optString("sumsUrl").ifBlank { null }, j.optString("pageUrl"),
+        )
+        if (!isNewer(installedVersion(context), r.version)) return null
+        available.value = r
+        return Check.Available(r).also { lastCheck = it }
+    }
+
+    /** Доля загрузки; null — загрузки нет. Общая для карточки и настроек. */
+    val progress = kotlinx.coroutines.flow.MutableStateFlow<Float?>(null)
+    val error = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    private val installScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
+    /** 2.2.47: загрузка живёт вместе с приложением: уход с экрана её обрывал, и она начиналась с нуля. */
+    fun downloadAndInstall(context: Context, release: Release) {
+        if (!progress.compareAndSet(null, 0f)) return
+        error.value = null
+        val app = context.applicationContext
+        installScope.launch {
+            try {
+                download(app, release).collect { d ->
+                    when (d) {
+                        is Download.Progress -> progress.value = d.fraction
+                        is Download.Done -> {
+                            // Установка закрывает приложение и оборвала бы установку сервера.
+                            com.wdtt.client.servers.SshDeployer.progress.first { !it.running }
+                            markAuto(app, release.version)
+                            // Through the system installer session: OBS becomes the installer of the
+                            // app, so the next updates install by themselves (Android 12+).
+                            runCatching { AppUpdateWorker.installSilently(app, d.file, release.version) }
+                                .recoverCatching { install(app, d.file) }
+                                .onFailure {
+                                    RawLog.add("[UPDATE] install failed: ${it.message}")
+                                    error.value = "Не удалось установить обновление."
+                                }
+                        }
+                        is Download.Error -> error.value = d.message
+                    }
+                }
+            } finally {
+                progress.value = null
+            }
+        }
+    }
+
+    /** 2.2.45: найденная версия скачивается и ставится сама; после неудачной загрузки — снова при следующем открытии. */
+    suspend fun autoInstall(context: Context) {
+        val rel = available.value ?: return
+        val later = LiteSettings(context).updatePostponed.first()
+        if (later != null && later.first == rel.version && System.currentTimeMillis() < later.second) return
+        if (progress.value != null || !autoDue(context, rel.version)) return
+        if (!canInstall(context)) {
+            error.value = "Для обновления нужно разрешение на установку приложений."
+            return
+        }
+        RawLog.add("[UPDATE] автоматическая загрузка ${rel.version}")
+        downloadAndInstall(context, rel)
     }
 
     internal fun parse(json: JSONObject): Release? {

@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -451,18 +452,17 @@ fun SettingsScreen() {
 private fun UpdateSection(admin: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     val installed = remember { AppUpdate.installedVersion(context) }
     var check by remember { mutableStateOf<AppUpdate.Check?>(null) }
     var checking by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf<Float?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val progress by AppUpdate.progress.collectAsState()
+    val error by AppUpdate.error.collectAsState()
     var needsPermission by remember { mutableStateOf(false) }
 
     fun runCheck(force: Boolean) {
         if (checking) return
         checking = true
-        error = null
+        AppUpdate.error.value = null
         scope.launch {
             check = AppUpdate.check(context, if (force) "кнопка" else "настройки", force)
             checking = false
@@ -486,29 +486,7 @@ private fun UpdateSection(admin: Boolean = false) {
             needsPermission = true
             return
         }
-        error = null
-        progress = 0f
-        scope.launch {
-            AppUpdate.download(context, release).collect { d ->
-                when (d) {
-                    is AppUpdate.Download.Progress -> progress = d.fraction
-                    is AppUpdate.Download.Done -> {
-                        progress = null
-                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
-                        // Through the system installer session: OBS becomes the installer of the
-                        // app, so the next updates install by themselves (Android 12+).
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            runCatching { com.wdtt.client.lite.AppUpdateWorker.installSilently(context, d.file, release.version) }
-                        }.onFailure { AppUpdate.install(context, d.file) }
-                    }
-                    is AppUpdate.Download.Error -> {
-                        progress = null
-                        error = d.message
-                        haptics.perform(com.wdtt.client.ui.motion.Haptic.Reject)
-                    }
-                }
-            }
-        }
+        AppUpdate.downloadAndInstall(context, release)
     }
 
     Section(if (admin) "Обновления · режим администратора" else "Обновления") {
