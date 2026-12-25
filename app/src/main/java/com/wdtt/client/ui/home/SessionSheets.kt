@@ -3,6 +3,7 @@ package com.wdtt.client.ui.home
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +28,8 @@ import androidx.compose.ui.unit.sp
 import com.wdtt.client.NetTypeProbe
 import com.wdtt.client.lite.LinkHistory
 import com.wdtt.client.lite.SessionTracker
+import com.wdtt.client.lite.Uptime
+import com.wdtt.client.lite.UptimeMark
 import com.wdtt.client.ui.components.surface.ArdttBottomSheet
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -52,9 +55,8 @@ internal fun SessionCardSheet(card: SessionCard, onDismiss: () -> Unit) {
     ArdttBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 20.dp)) {
         when (card) {
             SessionCard.Time -> {
-                TimeCard(s, now)
                 val marks by com.wdtt.client.lite.UptimeLog.marks.collectAsState()
-                UptimeHistory(marks, now)
+                TimeCard(s, marks, now)
             }
             SessionCard.Ping -> PingCard(s, now)
         }
@@ -62,6 +64,12 @@ internal fun SessionCardSheet(card: SessionCard, onDismiss: () -> Unit) {
 }
 
 private fun clock(ms: Long) = SimpleDateFormat("HH:mm:ss", Locale("ru")).format(Date(ms))
+
+/** «1:02:07». */
+private fun sessionClock(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return "%d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60)
+}
 
 /** «1 ч 05 мин», «4 мин 10 с», «12 с». */
 internal fun durationText(ms: Long): String {
@@ -82,20 +90,24 @@ private fun Row2(label: String, value: String) {
 }
 
 @Composable
-private fun TimeCard(s: SessionTracker.State, now: Long) {
+internal fun TimeCard(s: SessionTracker.State, marks: List<UptimeMark>, now: Long) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     var net by remember { mutableStateOf(NetTypeProbe.current(context)) }
     LaunchedEffect(now / 5000) { net = NetTypeProbe.current(context) }
     Text("Время подключения", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+    val (_, days) = rememberUptimeDays(marks, now)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        StatBox("Текущий сеанс", if (s.active) sessionClock(now - s.startMs) else "—")
+        StatBox("За 30 дней", hoursText(days.sumOf { it.ms(Uptime.Works, Uptime.Lists) }))
+    }
+    UptimeHistory(marks, now)
     if (!s.active) {
         Text("Подключение не активно.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
         return
     }
-    val total = now - s.startMs
     val breaks = s.breaksMs(now)
     Row2("Начало сеанса", clock(s.startMs))
-    Row2("Длительность", durationText(total))
     Row2("Без связи", if (s.breaks.isEmpty()) "не было" else "${durationText(breaks)} · перерывов: ${s.breaks.size}")
     Row2(
         "Сеть",
@@ -141,15 +153,16 @@ private fun PingCard(s: SessionTracker.State, now: Long) {
     var window by remember { mutableLongStateOf(DEFAULT_CHART_WINDOW_MS) }
     val top = samples.filter { now - it.atMs <= window }.maxOfOrNull { it.pingMs ?: 0L } ?: 0L
     ChartRange(window) { window = it }
+    ColorLegend(LinkQuality.entries.map { it.color to it.label.replaceFirstChar { c -> c.uppercase() } })
     HistoryChart(
         "Задержка", samples, now, window,
-        listOf(ChartLine(PingColors.of(samples.lastOrNull()?.pingMs ?: 0L) ?: scheme.primary) { it.pingMs?.toFloat() }),
-        0f..maxOf(100f, top * 1.1f), { "${it.pingMs} мс" },
+        listOf(ChartLine(scheme.primary, { s -> s.pingMs?.let(PingColors::of) }) { it.pingMs?.toFloat() }),
+        0f..maxOf(100f, top * 1.1f), { listOfNotNull("${it.pingMs} мс", it.pingMs?.let(LinkQuality::ofPing)?.label).joinToString(" · ") },
     )
     HistoryChart(
         "Сигнал мобильной сети", samples, now, window,
-        listOf(ChartLine(UpColor) { it.dbm?.toFloat() }),
+        listOf(ChartLine(UpColor, { s -> s.dbm?.let { LinkQuality.ofSignal(it).color } }) { it.dbm?.toFloat() }),
         // От «почти нет» до «отлично» в сетях LTE.
-        -125f..-65f, { "${it.dbm} дБм".replace('-', '\u2212') },
+        -125f..-65f, { s -> listOfNotNull("${s.dbm} дБм".replace('-', '\u2212'), s.dbm?.let { LinkQuality.ofSignal(it).label }).joinToString(" · ") },
     )
 }

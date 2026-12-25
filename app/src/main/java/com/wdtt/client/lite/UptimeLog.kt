@@ -46,6 +46,22 @@ data class UptimeSpan(val from: Long, val to: Long, val state: Uptime)
 
 data class UptimeDay(val start: Long, val end: Long, val spans: List<UptimeSpan>, val drops: Int) {
     fun ms(vararg states: Uptime): Long = spans.filter { it.state in states }.sumOf { it.to - it.from }
+
+    /**
+     * Что было в момент [at]; [slop] — ширина пальца. Короткий участок рядом важнее длинного под
+     * пальцем: иначе в обрыв на несколько секунд не попасть. Между участками VPN был отключён.
+     */
+    fun spanAt(at: Long, slop: Long, now: Long): UptimeSpan? {
+        val last = minOf(end, now)
+        if (at < start || at > last + slop) return null
+        fun far(s: UptimeSpan) = maxOf(s.from - at, at - s.to, 0L)
+        val near = spans.filter { far(it) <= slop }
+        near.filter { it.to - it.from < 2 * slop }.minByOrNull(::far)?.let { return it }
+        near.minByOrNull(::far)?.let { return it }
+        val from = spans.lastOrNull { it.to <= at }?.to ?: start
+        val to = spans.firstOrNull { it.from >= at }?.from ?: last
+        return if (to > from) UptimeSpan(from, to, Uptime.Off) else null
+    }
 }
 
 /** Отметки как данные, без Android: проверяется unit-тестами. */

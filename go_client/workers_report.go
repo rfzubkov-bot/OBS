@@ -171,6 +171,9 @@ func (j *workersJournal) tick(now time.Time, up, down int64, tick time.Duration)
 			tunnelResetEpoch.Add(1)
 		}
 	}
+	if line := losses.report(now); line != "" {
+		log.Println(line)
+	}
 	if j.nextReport.IsZero() {
 		j.nextReport = now.Add(workersReportEvery)
 		return

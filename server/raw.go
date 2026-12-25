@@ -134,6 +134,7 @@ type rawClientSessions struct {
 	rrCount      int
 	chunkStartTs int64 // unix millis начала текущего chunk'а — для downlinkMaxDwellMS
 	gen          int64 // самое новое поколение подключения устройства
+	copies       copyBudget
 }
 
 type rawRouter struct {
@@ -258,6 +259,13 @@ func (r *rawRouter) downlinkLoop() {
 		out := getBuf2048()[:len(pkt)]
 		copy(out, pkt)
 		w.enqueue(out)
+		if isSmallTCP(pkt) {
+			if c := r.pickCopyConn(dst, w, time.Now()); c != nil {
+				dup := getBuf2048()[:len(pkt)]
+				copy(dup, pkt)
+				c.enqueue(dup)
+			}
+		}
 	}
 }
 
@@ -315,6 +323,22 @@ func (r *rawRouter) pickSetupConns(dst string) (a, b *downlinkWorker) {
 		return nil, nil
 	}
 	return freshestTwo(cs.workers)
+}
+
+// pickCopyConn — поток для копии мелкого пакета (small_dup.go), не тот, по
+// которому ушёл оригинал; nil — копия не нужна.
+func (r *rawRouter) pickCopyConn(dst string, used *downlinkWorker, now time.Time) *downlinkWorker {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cs := r.sessions[dst]
+	if cs == nil || len(cs.workers) < 2 || !cs.copies.take(now) {
+		return nil
+	}
+	a, b := freshestTwo(cs.workers)
+	if a == used {
+		return b
+	}
+	return a
 }
 
 // downlinkStaleGapMs — поток отстал от самого свежего потока клиента больше,
@@ -647,6 +671,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter) 
 	// в session.go), вместо того чтобы просто бесконечно перевзводить дедлайн.
 	const idleTimeout = 90 * time.Second
 	lastActivity := time.Now()
+	var loss lossTrack
 	for {
 		select {
 		case <-ctx.Done():
@@ -675,7 +700,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter) 
 		// IPv4-пакета всегда 0x45 (версия 4, IHL 5) и никогда не 0xFF, так
 		// что разбор по первому байту безопасен для любой длины.
 		if nn > 0 && (*b)[0] == 0xFF {
-			answerKeepalive(clientConn, nn) // keepalive
+			answerKeepalive(clientConn, (*b)[:nn], &loss, deviceID)
 			if nn >= 2 {
 				dlWorker.slow.Store((*b)[nn-1] == keepaliveProbeByte)
 			}

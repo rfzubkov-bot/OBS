@@ -188,6 +188,7 @@ func statsLoop(ctx context.Context, configDir string) {
 			return
 		case <-ticker.C:
 			updateTrafficFromWG()
+			logLosses(time.Now())
 			fromC := atomic.LoadInt64(&totalBytesFromClient)
 			toC := atomic.LoadInt64(&totalBytesToClient)
 			active := atomic.LoadInt32(&activeConns)

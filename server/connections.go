@@ -355,6 +355,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 		defer pcancel()
 		b := getBuf()
 		defer putBuf(b)
+		var loss lossTrack
 		for {
 			select {
 			case <-pctx.Done():
@@ -377,7 +378,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 			// handleConnRaw. WireGuard-пакеты всегда начинаются с байта
 			// типа сообщения 1-4, никогда не 0xFF.
 			if nn > 0 && (*b)[0] == 0xFF {
-				answerKeepalive(clientConn, nn)
+				answerKeepalive(clientConn, (*b)[:nn], &loss, connDeviceID)
 				continue
 			}
 			atomic.AddInt64(&totalBytesFromClient, int64(nn))
@@ -443,9 +444,3 @@ const sessionSetupTimeout = 150 * time.Second
 // им ответ не нужен, и так исключён любой пинг-понг.
 var keepalivePong = []byte{0xFF}
 
-func answerKeepalive(conn net.Conn, n int) {
-	if n < 2 {
-		return
-	}
-	_, _ = conn.Write(keepalivePong)
-}

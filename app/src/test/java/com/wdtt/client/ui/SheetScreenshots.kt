@@ -77,7 +77,7 @@ class SheetScreenshots {
         captureScreenRoboImage("build/outputs/roborazzi/sheet_logs.png")
     }
 
-    private fun sheet(name: String, content: @androidx.compose.runtime.Composable () -> Unit) {
+    private fun sheet(name: String, before: () -> Unit = {}, content: @androidx.compose.runtime.Composable () -> Unit) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ArdttTheme("dark") {
@@ -85,6 +85,8 @@ class SheetScreenshots {
             }
         }
         compose.mainClock.advanceTimeBy(2000)
+        before()
+        compose.mainClock.advanceTimeBy(500)
         captureScreenRoboImage("build/outputs/roborazzi/$name.png")
     }
 
@@ -95,7 +97,7 @@ class SheetScreenshots {
         for (i in 0..60) {
             val wave = kotlin.math.sin(i / 6.0)
             down += 12 + 10 * wave
-            com.wdtt.client.lite.LinkHistory.onStats(now - (60 - i) * 10_000L, down, down / 9, (48 + 14 * wave).toLong()) { (-92 + 9 * wave).toInt() }
+            com.wdtt.client.lite.LinkHistory.onStats(now - (60 - i) * 10_000L, down, down / 9, (140 + 90 * wave).toLong()) { (-98 + 22 * wave).toInt() }
         }
     }
 
@@ -122,7 +124,74 @@ class SheetScreenshots {
 
     @Test fun speedChart() {
         fillCharts()
+        com.wdtt.client.lite.SessionTracker.onRunning(System.currentTimeMillis() - 3_727_000)
+        com.wdtt.client.lite.SessionTracker.onStats(System.currentTimeMillis(), 586.0, 75.0, 0)
         sheet("sheet_speed") { com.wdtt.client.ui.home.TrafficStatsSheet(onDismiss = {}) }
+    }
+
+    /** Нажатие на ленту: состояние и промежуток; повторное нажатие убирает. */
+    @Test fun tapOnUptimeShowsStateAndTime() {
+        val day = java.util.Calendar.getInstance().apply {
+            set(2026, 11, 24, 0, 0, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val h = 60 * 60_000L
+        val marks = listOf(
+            com.wdtt.client.lite.UptimeMark(day + 6 * h, com.wdtt.client.lite.Uptime.Works),
+            com.wdtt.client.lite.UptimeMark(day + 11 * h, com.wdtt.client.lite.Uptime.Lists),
+            com.wdtt.client.lite.UptimeMark(day + 13 * h + 20 * 60_000, com.wdtt.client.lite.Uptime.Works),
+            com.wdtt.client.lite.UptimeMark(day + 18 * h, com.wdtt.client.lite.Uptime.Down),
+            com.wdtt.client.lite.UptimeMark(day + 18 * h + 40_000, com.wdtt.client.lite.Uptime.Works),
+        )
+        sheet("sheet_uptime_tap", before = {
+            // С остановленными часами нажатие не доходит до ленты.
+            compose.mainClock.autoAdvance = true
+            compose.onNodeWithContentDescription("Лента: 24 декабря").performTouchInput { click(center) }
+            compose.waitForIdle()
+        }) {
+            com.wdtt.client.ui.components.surface.ArdttBottomSheet(onDismissRequest = {}) { com.wdtt.client.ui.home.UptimeHistory(marks, day + 22 * h) }
+        }
+        val shown = { text: String -> compose.onAllNodes(androidx.compose.ui.test.hasText(text)) }
+        shown("Белые списки: 11:00–13:20, 2 ч 20 мин").assertCountEquals(1)
+        val row = compose.onNodeWithContentDescription("Лента: 24 декабря")
+        row.performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.752f, centerY)) }
+        shown("Нет связи: 18:00–18:00, 40 с").assertCountEquals(1)
+        row.performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.1f, centerY)) }
+        shown("VPN отключён: 00:00–06:00, 6 ч 00 мин").assertCountEquals(1)
+        row.performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.1f, centerY)) }
+        shown("VPN отключён: 00:00–06:00, 6 ч 00 мин").assertCountEquals(0)
+    }
+
+    /** Карточка целиком; нажатие на столбик показывает тот день. */
+    @Test fun timeCardPicksDay() {
+        val h = 60 * 60_000L
+        val today = java.util.Calendar.getInstance().apply {
+            set(2026, 11, 24, 0, 0, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val marks = (29 downTo 0).flatMap { d ->
+            val t = today - d * 24 * h
+            listOf(
+                com.wdtt.client.lite.UptimeMark(t + 7 * h, com.wdtt.client.lite.Uptime.Works),
+                com.wdtt.client.lite.UptimeMark(t + (11 + d % 4) * h, if (d % 5 == 0) com.wdtt.client.lite.Uptime.Lists else com.wdtt.client.lite.Uptime.Down),
+                com.wdtt.client.lite.UptimeMark(t + (11 + d % 4) * h + (if (d % 5 == 0) 90 else 6) * 60_000, com.wdtt.client.lite.Uptime.Works),
+                com.wdtt.client.lite.UptimeMark(t + (17 + d % 3) * h, com.wdtt.client.lite.Uptime.Off),
+            )
+        }
+        val now = today + 16 * h
+        sheet("sheet_time", before = {
+            compose.mainClock.autoAdvance = true
+            compose.onNodeWithContentDescription("Лента: 24 декабря").assertExists()
+            // Четвёртый столбик справа — 21 декабря.
+            compose.onNodeWithContentDescription("Столбики за 30 дней").performTouchInput {
+                click(androidx.compose.ui.geometry.Offset(width * (26.5f / 30), centerY))
+            }
+            compose.waitForIdle()
+        }) {
+            com.wdtt.client.ui.components.surface.ArdttBottomSheet(onDismissRequest = {}) {
+                com.wdtt.client.ui.home.TimeCard(com.wdtt.client.lite.SessionTracker.State(startMs = now - 3_727_000), marks, now)
+            }
+        }
+        compose.onNodeWithContentDescription("Лента: 21 декабря").assertExists()
+        compose.onNode(androidx.compose.ui.test.hasText("1:02:07")).assertExists()
     }
 
     @Test fun uptimeHistory() {

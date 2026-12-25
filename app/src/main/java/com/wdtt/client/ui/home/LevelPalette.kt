@@ -40,14 +40,29 @@ internal fun levelColors(level: PowerLevel): LevelColors {
 
 /** Ping quality colors, shared by the home chip, the stats tile and the profile sheet. */
 internal object PingColors {
-    val Good = Color(0xFF22C55E)
-    val Mid = Color(0xFFF59E0B)
-    val Bad = Color(0xFFEF4444)
-    fun of(ms: Long): Color? = when {
-        ms <= 0 -> null
-        ms < 100 -> Good
-        ms < 200 -> Mid
-        else -> Bad
+    val Bad = LinkQuality.Bad.color
+    fun of(ms: Long): Color? = LinkQuality.ofPing(ms)?.color
+}
+
+/** Качество связи цветом и словом: пинг и сигнал мобильной сети. */
+internal enum class LinkQuality(val color: Color, val label: String) {
+    Bad(Color(0xFFEF4444), "плохо"),
+    Good(Color(0xFF22C55E), "хорошо"),
+    Best(Color(0xFF3B82F6), "идеально");
+
+    companion object {
+        fun ofPing(ms: Long): LinkQuality? = when {
+            ms <= 0 -> null
+            ms < 100 -> Best
+            ms < 200 -> Good
+            else -> Bad
+        }
+
+        fun ofSignal(dbm: Int): LinkQuality = when {
+            dbm >= -85 -> Best
+            dbm >= -110 -> Good
+            else -> Bad
+        }
     }
 }
 

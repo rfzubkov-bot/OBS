@@ -579,6 +579,7 @@ func RunSession(
 		didBytes := make([]byte, 16)
 		copy(didBytes, deviceID)
 		planner := newLivenessPlanner(liveness, time.Now())
+		var kaSeq uint32
 
 		for {
 			select {
@@ -635,8 +636,10 @@ func RunSession(
 					// входящий трафик (server/raw.go), старый просто ответит.
 					pkt[size-1] = keepaliveProbeByte
 				}
+				putLossMark(pkt, kaSeq+1, liveness.pongs.Load())
 				select {
 				case slot.PrioCh <- pkt:
+					kaSeq++
 					liveness.noteKeepaliveSent(time.Now())
 				default:
 					putPktBuf(pkt)
@@ -719,6 +722,7 @@ func RunSession(
 		defer proxyWg.Done()
 		defer sessCancel()
 		b := make([]byte, 2000)
+		var loss lossTrack
 		for {
 			_ = activeConn.SetReadDeadline(time.Now().Add(sessionReadTimeout))
 			if sessCtx.Err() != nil {
@@ -743,6 +747,11 @@ func RunSession(
 			// Ответ сервера на keepalive — пульс для проверки живости.
 			if n == 1 && b[0] == keepaliveByte {
 				liveness.notePong(time.Now())
+				continue
+			}
+			if seq, received, ok := readLossPong(b[:n]); ok {
+				liveness.notePong(time.Now())
+				losses.note(tp.Direct, loss.next(seq, received))
 				continue
 			}
 			liveness.noteRx(time.Now())

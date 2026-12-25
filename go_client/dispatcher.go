@@ -146,6 +146,8 @@ type Dispatcher struct {
 	// Темп потоков (pace.go), под mu.
 	paceLogAt int64
 	paceCuts  int
+
+	copies copyBudget // копии мелких пакетов (small_dup.go), под mu
 }
 
 // SetSlow переводит поток в карантин и обратно. Возвращает true, если
@@ -443,6 +445,10 @@ func (d *Dispatcher) readLoop() {
 			atomic.AddUint64(&d.tunSentCount, 1)
 			d.mu.Unlock()
 			continue
+		}
+		// 2.2.49: короткий запрос или подтверждение — копия по второму потоку (small_dup.go).
+		if d.tunFile != nil && isSmallTCP(pkt) {
+			d.sendCopy(pkt, skip, time.Unix(0, nowNano))
 		}
 		if d.tunFile != nil && d.pinner.send(d.workers, pkt, now, skip) {
 			atomic.AddUint64(&d.tunSentCount, 1)
