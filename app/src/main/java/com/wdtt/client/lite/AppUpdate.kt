@@ -404,14 +404,16 @@ object AppUpdate {
         )
     }
 
-    fun install(context: Context, file: File) {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        )
-    }
+    fun install(context: Context, file: File) = context.startActivity(installIntent(context, file))
+
+    /** Обычное окно установки Android. */
+    fun installIntent(context: Context, file: File): Intent =
+        Intent(Intent.ACTION_VIEW)
+            .setDataAndType(
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file),
+                "application/vnd.android.package-archive",
+            )
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
     /** Through the running tunnel first, then directly; without the tunnel — directly. */
     internal fun routes(tunnelUp: Boolean = tunnelReady && com.wdtt.client.TunnelManager.running.value): List<Proxy> {

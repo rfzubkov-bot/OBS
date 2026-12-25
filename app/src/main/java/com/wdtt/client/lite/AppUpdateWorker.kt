@@ -81,7 +81,7 @@ class AppUpdateWorker(context: Context, params: WorkerParameters) : CoroutineWor
                         session.fsync(out)
                     }
                 }
-                val intent = Intent(context, UpdateInstallReceiver::class.java).putExtra("version", version)
+                val intent = Intent(context, UpdateInstallReceiver::class.java).putExtra("version", version).putExtra("file", file.path)
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                     (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
                 val pi = PendingIntent.getBroadcast(context, id, intent, flags)
@@ -89,6 +89,31 @@ class AppUpdateWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 RawLog.add("[UPDATE] installing $version")
                 session.commit(pi.intentSender)
             }
+        }
+
+        /** Отказ системы, а не пользователя: у обоих один статус ABORTED, различает только текст (журнал 25.12). */
+        internal fun refusedBySystem(message: String?): Boolean = message?.contains("User rejected", ignoreCase = true) != true
+
+        /** 2.2.50: тихая установка не прошла — обычное окно установки: сразу или по уведомлению. */
+        private fun offerManual(context: Context, file: File, version: String, installer: (File) -> Intent) {
+            AppUpdate.error.value = "Обновление не установлено."
+            if (!file.exists()) return
+            val intent = installer(file)
+            markReconnect(context, com.wdtt.client.TunnelManager.running.value)
+            if (MainActivity.isForeground) {
+                runCatching { context.startActivity(intent) }
+                    .onFailure { RawLog.add("[UPDATE] manual install failed: ${it.message}") }
+            } else {
+                notify(context, "Обновление OBS $version не установлено", "Нажмите, чтобы открыть установку.", intent)
+            }
+        }
+
+        fun onFailure(
+            context: Context, message: String?, path: String?, version: String,
+            installer: (File) -> Intent = { AppUpdate.installIntent(context, it) },
+        ) {
+            markReconnect(context, false)
+            if (refusedBySystem(message) && path != null) offerManual(context, File(path), version, installer)
         }
 
         fun notify(context: Context, title: String, text: String, intent: Intent) {
@@ -152,8 +177,9 @@ class UpdateInstallReceiver : BroadcastReceiver() {
             }
             PackageInstaller.STATUS_SUCCESS -> RawLog.add("[UPDATE] $version installed")
             else -> {
-                AppUpdateWorker.markReconnect(context, false)
-                RawLog.add("[UPDATE] install status $status: ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
+                val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+                RawLog.add("[UPDATE] install status $status: $message")
+                AppUpdateWorker.onFailure(context, message, intent.getStringExtra("file"), version)
             }
         }
     }
