@@ -1308,6 +1308,9 @@ object TunnelManager {
                             trafficUpMb.value = uplinkMb
                         }
                         com.wdtt.client.lite.SessionTracker.onStats(now, downlinkMb, uplinkMb, pingMs.value)
+                        com.wdtt.client.lite.LinkHistory.onStats(now, downlinkMb, uplinkMb, pingMs.value) {
+                            lastContext?.get()?.let(com.wdtt.client.lite.LinkHistory::readDbm)
+                        }
                         if (downlinkMb != null && uplinkMb != null) {
                             if (downlinkMb > lastDownlinkMb) lastDownlinkChangedAtMs = now
                             if (uplinkMb > lastUplinkMb) lastUplinkChangedAtMs = now

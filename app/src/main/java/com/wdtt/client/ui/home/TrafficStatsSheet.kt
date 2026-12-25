@@ -145,6 +145,7 @@ fun TrafficStatsSheet(onDismiss: () -> Unit) {
 
     ArdttBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 20.dp)) {
         Text("Статистика", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+        SpeedSection()
         val s = profileId?.let { all[it] }
         if (s == null) {
             Text(

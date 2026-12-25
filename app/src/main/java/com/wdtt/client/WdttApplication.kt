@@ -26,6 +26,7 @@ class WdttApplication : Application() {
         com.wdtt.client.lite.ServerWatchWorker.schedule(this)
         com.wdtt.client.lite.AppUpdateWorker.schedule(this)
         com.wdtt.client.lite.AutoSwitch.start(this)
+        com.wdtt.client.lite.UptimeLog.follow(this, TunnelManager.scope)
     }
 
     fun getBackend(context: Context): GoBackend {

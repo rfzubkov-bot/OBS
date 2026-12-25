@@ -5,7 +5,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performTouchInput
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.wdtt.client.ConnectionProfile
 import com.wdtt.client.lite.RawLog
@@ -70,5 +75,76 @@ class SheetScreenshots {
         }
         compose.mainClock.advanceTimeBy(2000)
         captureScreenRoboImage("build/outputs/roborazzi/sheet_logs.png")
+    }
+
+    private fun sheet(name: String, content: @androidx.compose.runtime.Composable () -> Unit) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ArdttTheme("dark") {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { content() }
+            }
+        }
+        compose.mainClock.advanceTimeBy(2000)
+        captureScreenRoboImage("build/outputs/roborazzi/$name.png")
+    }
+
+    private fun fillCharts() {
+        com.wdtt.client.lite.LinkHistory.clear()
+        val now = System.currentTimeMillis()
+        var down = 0.0
+        for (i in 0..60) {
+            val wave = kotlin.math.sin(i / 6.0)
+            down += 12 + 10 * wave
+            com.wdtt.client.lite.LinkHistory.onStats(now - (60 - i) * 10_000L, down, down / 9, (48 + 14 * wave).toLong()) { (-92 + 9 * wave).toInt() }
+        }
+    }
+
+    @Test fun pingCharts() {
+        fillCharts()
+        sheet("sheet_ping") { com.wdtt.client.ui.home.SessionCardSheet(com.wdtt.client.ui.home.SessionCard.Ping, onDismiss = {}) }
+    }
+
+    @Test fun tapOnChartShowsValueAndTime() {
+        fillCharts()
+        compose.setContent {
+            ArdttTheme("dark") {
+                androidx.compose.foundation.layout.Column { com.wdtt.client.ui.home.SpeedSection() }
+            }
+        }
+        val withTime = androidx.compose.ui.test.SemanticsMatcher("время и скорость") { node ->
+            node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)
+                ?.any { Regex("\\d\\d:\\d\\d:\\d\\d · ↓.*Мбит/с").matches(it.text) } == true
+        }
+        compose.onAllNodes(withTime).assertCountEquals(0)
+        compose.onNodeWithContentDescription("График: Скорость").performTouchInput { click(center) }
+        compose.onAllNodes(withTime).assertCountEquals(1)
+    }
+
+    @Test fun speedChart() {
+        fillCharts()
+        sheet("sheet_speed") { com.wdtt.client.ui.home.TrafficStatsSheet(onDismiss = {}) }
+    }
+
+    @Test fun uptimeHistory() {
+        val now = System.currentTimeMillis()
+        val h = 60 * 60_000L
+        val marks = (9 downTo 0).flatMap { d ->
+            val t = now - d * 24 * h - 6 * h
+            listOf(
+                com.wdtt.client.lite.UptimeMark(t, com.wdtt.client.lite.Uptime.Works),
+                com.wdtt.client.lite.UptimeMark(t + 2 * h, com.wdtt.client.lite.Uptime.Down),
+                com.wdtt.client.lite.UptimeMark(t + 2 * h + 600_000, if (d % 3 == 0) com.wdtt.client.lite.Uptime.Lists else com.wdtt.client.lite.Uptime.Works),
+                com.wdtt.client.lite.UptimeMark(t + 5 * h, com.wdtt.client.lite.Uptime.Off),
+            )
+        }
+        sheet("sheet_uptime") {
+            com.wdtt.client.ui.components.surface.ArdttBottomSheet(onDismissRequest = {}) { com.wdtt.client.ui.home.UptimeHistory(marks, now) }
+        }
+    }
+
+    @Test fun profilePick() = sheet("sheet_pick") {
+        com.wdtt.client.ui.home.ProfilePickSheet(
+            listOf(profile.copy(name = "Нидерланды"), profile.copy(id = "p2", name = "57")), "p1", {}, {}, {},
+        )
     }
 }

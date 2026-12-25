@@ -155,6 +155,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
         }
     }
     var sheetOpen by remember { mutableStateOf(false) }
+    var pickOpen by remember { mutableStateOf(false) }
     var logsOpen by remember { mutableStateOf(false) }
     var donateOpen by remember { mutableStateOf(false) }
 
@@ -207,7 +208,13 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
                 value = if (profile == null) null else subView.short,
                 tone = if (profile == null) SubscriptionTone.Unknown else subView.tone,
                 ping = if (state == TunnelUiState.On) ping else 0L,
-                onClick = { if (profile == null) onAddProfile() else sheetOpen = true },
+                onClick = {
+                    when {
+                        profiles.isEmpty() -> onAddProfile()
+                        profile == null || profiles.size > 1 -> pickOpen = true
+                        else -> sheetOpen = true
+                    }
+                },
                 onLongClick = { haptics.perform(com.wdtt.client.ui.motion.Haptic.LongPress); logsOpen = true },
             )
             Spacer(Modifier.weight(1f))
@@ -390,6 +397,22 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
         }
     }
 
+    if (pickOpen) {
+        ProfilePickSheet(
+            profiles = profiles,
+            activeId = profileId,
+            onPick = { p ->
+                pickOpen = false
+                if (p.id != profileId) scope.launch {
+                    profilesStore.applyProfile(context, p.id)
+                    com.wdtt.client.TunnelControl.applyNow(context, "Профиль: ${p.name}")
+                }
+            },
+            onDetails = { pickOpen = false; if (profile != null) sheetOpen = true else onOpenProfiles() },
+            onDismiss = { pickOpen = false },
+        )
+    }
+
     if (sheetOpen && profile != null) {
         ProfileSheet(
             profile = profile,
@@ -421,7 +444,7 @@ private fun ProfileChip(name: String, value: String?, tone: SubscriptionTone, pi
             .background(bg)
             .border(1.dp, scheme.outline, RoundedCornerShape(50))
             // Long press opens the connection log (it was on the removed «OBS» title).
-            .combinedClickable(role = Role.Button, onClickLabel = "Открыть сведения о профиле", onLongClick = onLongClick, onClick = onClick)
+            .combinedClickable(role = Role.Button, onClickLabel = "Выбрать профиль", onLongClick = onLongClick, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -226,6 +226,8 @@ func handleAPIProfileStatus(w http.ResponseWriter, r *http.Request) {
 		// Имя клиента, которое владелец задал в приложении: им называется
 		// профиль у пользователя и обновляется при переименовании.
 		"label": entry.Label,
+		// Принимает ли сервер Raw: карточка нового профиля говорит об этом заранее.
+		"raw": serverDiag.Port("raw") > 0,
 	}
 
 	w.Header().Set("Content-Type", "application/json")

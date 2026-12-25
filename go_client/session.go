@@ -101,6 +101,24 @@ func (c *obfsDirectConn) SetDeadline(t time.Time) error      { return c.relay.Se
 func (c *obfsDirectConn) SetReadDeadline(t time.Time) error  { return c.relay.SetReadDeadline(t) }
 func (c *obfsDirectConn) SetWriteDeadline(t time.Time) error { return c.relay.SetWriteDeadline(t) }
 
+// goodbyeWait — сколько ждать отправки прощания: по TCP до relay запись может
+// встать на мёртвой сети, закрытие соединения её отпустит.
+const goodbyeWait = 500 * time.Millisecond
+
+// sayGoodbye просит сервер сразу убрать этот raw-поток.
+func sayGoodbye(conn net.Conn, deviceID string) {
+	_ = conn.SetWriteDeadline(time.Now().Add(goodbyeWait))
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		_, _ = conn.Write([]byte("DISCONNECT_RAW:" + deviceID))
+	}()
+	select {
+	case <-sent:
+	case <-time.After(goodbyeWait):
+	}
+}
+
 // handshakeSem ограничивает одновременные DTLS-рукопожатия. Было 3: на
 // 18+ потоках рукопожатия шли тройками, а одно зависшее держало слот до
 // таймаута. Рукопожатие — несколько пакетов через VK и одна ECDSA-подпись,
@@ -541,27 +559,12 @@ func RunSession(
 	proxyWg.Add(3) // +1 for keepalive goroutine
 	sessionErrCh := make(chan error, 1)
 
+	connStopped := make(chan struct{})
 	stopConn := context.AfterFunc(sessCtx, func() {
 		_ = activeConn.SetDeadline(time.Now())
+		close(connStopped)
 	})
 	defer stopConn()
-
-	if tp.RawMode {
-		// Транспорт — UDP через TURN, у сервера нет способа узнать о разрыве
-		// соединения кроме таймаута (см. handleConnRaw). Явно сообщаем о
-		// намеренном отключении, чтобы сервер сразу освободил слот в
-		// rawRouter вместо того чтобы ждать простоя — иначе "мёртвые"
-		// соединения от прошлого сеанса засоряют round-robin в downlinkLoop
-		// при быстром переподключении того же устройства.
-		go func() {
-			select {
-			case <-ctx.Done():
-				_ = activeConn.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
-				_, _ = activeConn.Write([]byte("DISCONNECT_RAW:" + deviceID))
-			case <-sessCtx.Done():
-			}
-		}()
-	}
 
 	// Keepalive: prevents TURN allocation timeout and idle disconnect.
 	// Пакет не пишется напрямую в activeConn (это была бы вторая горутина,
@@ -718,6 +721,9 @@ func RunSession(
 		b := make([]byte, 2000)
 		for {
 			_ = activeConn.SetReadDeadline(time.Now().Add(sessionReadTimeout))
+			if sessCtx.Err() != nil {
+				return // остановка уже была: этот дедлайн затёр бы её
+			}
 			n, readErr := activeConn.Read(b)
 			if readErr != nil {
 				if sessCtx.Err() != nil {
@@ -770,6 +776,13 @@ func RunSession(
 
 	proxyWg.Wait()
 	sessCancel()
+	if tp.RawMode && ctx.Err() != nil {
+		// У сервера нет способа узнать о разрыве, кроме таймаута (90 с): прощаемся
+		// последним пакетом, иначе брошенный поток забирает трафик следующего запуска.
+		// Ждём connStopped: остановка обрезает и дедлайн записи.
+		<-connStopped
+		sayGoodbye(activeConn, deviceID)
+	}
 	relayWg.Wait()
 	sessionWg.Wait()
 	log.Printf("[СЕССИЯ #%d] Завершена", sessionID)

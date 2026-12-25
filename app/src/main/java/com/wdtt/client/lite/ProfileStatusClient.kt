@@ -86,7 +86,12 @@ object ProfileStatusClient {
 
     /** Result of asking the server about a profile before it is added or connected. */
     sealed interface Check {
-        data class Ok(val info: SubscriptionInfo, val thisDeviceBound: Boolean) : Check
+        data class Ok(
+            val info: SubscriptionInfo,
+            val thisDeviceBound: Boolean,
+            /** Сервер принимает Raw; null — сервер старой версии и не сообщает. */
+            val raw: Boolean? = null,
+        ) : Check
         /** The server answered but did not accept the profile: wrong password or expired. */
         data object Rejected : Check
         data object Unreachable : Check
@@ -123,6 +128,7 @@ object ProfileStatusClient {
                             checkedAt = System.currentTimeMillis(),
                         ),
                         thisDeviceBound = json.optBoolean("is_current_bound", false),
+                        raw = if (json.has("raw")) json.optBoolean("raw") else null,
                     )
                 }
                 401, 403 -> Check.Rejected

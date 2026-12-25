@@ -101,6 +101,11 @@ private fun ProfileCheckCard(profile: ConnectionProfile, check: ProfileStatusCli
             ProfileStatusClient.Check.Rejected ->CheckLine(ToneColors.Critical, "Сервер не принял профиль: срок подписки истёк или профиль недействителен.")
             is ProfileStatusClient.Check.Ok -> {
                 CheckLine(Good, "Сервер доступен.")
+                when (check.raw) {
+                    true -> CheckLine(Good, "Быстрый режим доступен.")
+                    false -> CheckLine(ToneColors.Warn, "Быстрый режим на сервере отключён.\nПодключение работает в обычном режиме.")
+                    null -> Unit
+                }
                 val info = check.info
                 val free = (info.maxDevices - info.boundDevices).coerceAtLeast(0)
                 when {

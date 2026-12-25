@@ -111,6 +111,7 @@ fun ConnectButton(
 
     val surface = MaterialTheme.colorScheme.surface
     val onF by animateFloatAsState(if (on) 1f else 0f, tween(400), label = "on")
+    val connF by animateFloatAsState(if (state == TunnelUiState.Connecting) 1f else 0f, tween(600), label = "connecting")
     val core = lerp(lerp(surface, Neon.Night, k), lerp(accent, Neon.Night, k), onF)
     val glyph = lerp(lerp(accent, Neon.NightFaint, k), lerp(onAccent, Neon.NightText, k), onF)
     val neonGlow = k * (0.3f + 0.6f * onF)
@@ -170,19 +171,23 @@ fun ConnectButton(
                 }
             }
         }
-        // Balanced: soft breathing halo while connected.
-        if (bal > 0f && onF > 0f && !reduced) {
+        // Light behind the disc: off, a dim source drifts and shows as a crescent; connecting,
+        // it goes round; connected, it settles in the middle and breathes as an even corona.
+        if (!reduced) {
             Canvas(Modifier.size(236.dp)) {
-                val breath = 0.5f + 0.5f * sin(phase * 2.4f)
                 val r = size.minDimension / 2f
+                val shift = r * 0.2f * (1f - onF)
+                val at = center + Offset(cos(phase * 2.4f) * shift, sin(phase * 2.4f) * shift)
+                val breath = 0.5f + 0.5f * sin(phase * 2.4f)
+                val power = (0.3f + 0.3f * connF + onF * (0.05f + 0.15f * breath)) * (1f - 0.5f * k)
+                val glow = lerp(accent, neon[1], k)
+                val reach = r - shift
                 drawCircle(
                     Brush.radialGradient(
-                        0f to Color.Transparent, 0.6f to Color.Transparent,
-                        0.72f to accent.copy(alpha = 0.22f * bal * onF * (0.55f + 0.45f * breath)),
-                        1f to Color.Transparent,
-                        center = center, radius = r,
+                        0f to glow.copy(alpha = power), 0.62f to glow.copy(alpha = power), 1f to Color.Transparent,
+                        center = at, radius = reach,
                     ),
-                    radius = r,
+                    radius = reach, center = at,
                 )
             }
         }

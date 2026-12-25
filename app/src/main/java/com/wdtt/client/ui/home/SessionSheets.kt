@@ -2,13 +2,10 @@ package com.wdtt.client.ui.home
 
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -23,15 +20,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wdtt.client.NetTypeProbe
+import com.wdtt.client.lite.LinkHistory
 import com.wdtt.client.lite.SessionTracker
 import com.wdtt.client.ui.components.surface.ArdttBottomSheet
 import kotlinx.coroutines.delay
@@ -57,7 +51,11 @@ internal fun SessionCardSheet(card: SessionCard, onDismiss: () -> Unit) {
     }
     ArdttBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 20.dp)) {
         when (card) {
-            SessionCard.Time -> TimeCard(s, now)
+            SessionCard.Time -> {
+                TimeCard(s, now)
+                val marks by com.wdtt.client.lite.UptimeLog.marks.collectAsState()
+                UptimeHistory(marks, now)
+            }
             SessionCard.Ping -> PingCard(s, now)
         }
     }
@@ -131,45 +129,27 @@ private fun PingCard(s: SessionTracker.State, now: Long) {
     val scheme = MaterialTheme.colorScheme
     Text("Задержка", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
     if (!s.active || s.pingCount == 0L) {
-        Text("Данные появятся после подключения.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-        return
+        Text("Подключение не активно.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+    } else {
+        val current = s.pings.lastOrNull()?.takeIf { now - it.atMs < 15_000 }?.ms
+        Row2("Сейчас", current?.let { "$it мс" } ?: "—")
+        Row2("Средняя за сеанс", "${s.pingAvg} мс")
+        Row2("Наименьшая", "${s.pingMin} мс")
+        Row2("Наибольшая", "${s.pingMax} мс")
     }
-    val current = s.pings.lastOrNull()?.takeIf { now - it.atMs < 15_000 }?.ms
-    Row2("Сейчас", current?.let { "$it мс" } ?: "—")
-    Row2("Средняя за сеанс", "${s.pingAvg} мс")
-    Row2("Наименьшая", "${s.pingMin} мс")
-    Row2("Наибольшая", "${s.pingMax} мс")
-    Text("За 5 минут", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-    PingChart(s.pings, now)
-}
-
-/** Линия пинга за последние 5 минут; цвет — как у плитки «Пинг». */
-@Composable
-private fun PingChart(points: List<SessionTracker.PingSample>, now: Long) {
-    val scheme = MaterialTheme.colorScheme
-    val grid = scheme.outline.copy(alpha = 0.25f)
-    val line = PingColors.of(points.lastOrNull()?.ms ?: 0L) ?: scheme.primary
-    val window = SessionTracker.PING_WINDOW_MS
-    val maxMs = (points.maxOfOrNull { it.ms } ?: 0L).coerceAtLeast(100L)
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Canvas(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp)).background(scheme.surfaceVariant).padding(8.dp)) {
-            for (i in 1..3) {
-                val y = size.height * i / 4f
-                drawLine(grid, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
-            }
-            val visible = points.filter { now - it.atMs <= window }
-            if (visible.size < 2) return@Canvas
-            val path = Path()
-            visible.forEachIndexed { i, p ->
-                val x = size.width * (1f - (now - p.atMs).toFloat() / window)
-                val y = size.height * (1f - p.ms.toFloat() / maxMs)
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            drawPath(path, line, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
-        }
-        Row(Modifier.fillMaxWidth()) {
-            Text("5 мин назад", fontSize = 11.sp, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            Text("до $maxMs мс · сейчас", fontSize = 11.sp, color = scheme.onSurfaceVariant)
-        }
-    }
+    val samples by LinkHistory.samples.collectAsState()
+    var window by remember { mutableLongStateOf(DEFAULT_CHART_WINDOW_MS) }
+    val top = samples.filter { now - it.atMs <= window }.maxOfOrNull { it.pingMs ?: 0L } ?: 0L
+    ChartRange(window) { window = it }
+    HistoryChart(
+        "Задержка", samples, now, window,
+        listOf(ChartLine(PingColors.of(samples.lastOrNull()?.pingMs ?: 0L) ?: scheme.primary) { it.pingMs?.toFloat() }),
+        0f..maxOf(100f, top * 1.1f), { "${it.pingMs} мс" },
+    )
+    HistoryChart(
+        "Сигнал мобильной сети", samples, now, window,
+        listOf(ChartLine(UpColor) { it.dbm?.toFloat() }),
+        // От «почти нет» до «отлично» в сетях LTE.
+        -125f..-65f, { "${it.dbm} дБм".replace('-', '\u2212') },
+    )
 }
