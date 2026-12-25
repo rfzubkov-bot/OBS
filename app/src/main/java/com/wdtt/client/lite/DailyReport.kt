@@ -55,7 +55,7 @@ internal object DailyReport {
     const val LIMIT = 100_000
 
     private val wanted = Regex(
-        """ОШИБКА|\bERR|error|failed|exception|ОБРЫВ|ТУННЕЛЬ]|остановлен|не отвечает|не удал|не заверш|таймаут|timeout|СХЕМА|АВТО]|ДИАГ] Итог""",
+        """ОШИБКА|\bERR|error|failed|exception|ОБРЫВ|ТУННЕЛЬ]|остановлен|не отвечает|не удал|не заверш|таймаут|timeout|СХЕМА|АВТО]|ДИАГ] Итог|включил белые списки|белые списки сняты|у оператора белые списки|белых списков нет|МАРШРУТ] (?:Через VK|Напрямую)""",
         RegexOption.IGNORE_CASE,
     )
     private val url = Regex("""\b[a-zA-Z][a-zA-Z0-9+.-]*://\S+""")
@@ -75,7 +75,7 @@ internal object DailyReport {
         .replace(host) { m -> if (m.value.endsWith("Exception") || m.value.endsWith("Error")) m.value else "<сайт>" }
         .replace(token, "<x>")
 
-    /** Строки об ошибках за последние 24 часа; null, если их нет. */
+    /** Строки об ошибках, белых списках и смене маршрута за последние 24 часа; null, если их нет. */
     fun build(log: String, now: Date): String? {
         val from = SimpleDateFormat("yyyy/MM/dd HH:mm:ss", Locale.US).format(Date(now.time - 24 * 3_600_000L))
         val lines = log.lineSequence()

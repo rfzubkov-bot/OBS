@@ -31,7 +31,7 @@ func main() {
 	adminTokenFile := flag.String("admin-token-file", "", "файл токена admin API")
 	adminCert := flag.String("admin-cert", "", "TLS сертификат admin API")
 	adminKey := flag.String("admin-key", "", "TLS ключ admin API")
-	awgPort := flag.Int("awg-port", 56010, "UDP порт AmneziaWG — запасного прямого пути raw-клиентов; 0 — выключен")
+	awgPort := flag.Int("awg-port", awgDefaultPort, "UDP порт AmneziaWG — запасного прямого пути raw-клиентов; 0 — выключен")
 	wgPort := flag.Int("wg-port", defaultInternalWGPort, "WireGuard UDP порт")
 	configDir := flag.String("config-dir", "/etc/wdtt", "директория конфигурации")
 	mainPass := flag.String("password", "", "пароль владельца")
@@ -48,6 +48,7 @@ func main() {
 	}
 	flag.Parse()
 	applyInstance(*instance)
+	*awgPort = awgPortFor(*awgPort)
 	dns = *dnsFlag
 	mainPasswordValue, err := loadOptionalSecret(*mainPass, *mainPassFile)
 	if err != nil {

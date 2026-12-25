@@ -29,6 +29,8 @@ func applyInstance(name string) {
 	rawIfaceName = "obsraw0"
 	rawServerAddr = "10.71.66.1"
 	rawServerCIDR = rawServerAddr + "/16"
+	awgIfaceName = "obsawg"
+	awgServerIP = "10.78.0.1"
 	warpIfaceName = "obswarp"
 	warpTable = "2409"
 	warpRulePref = "2409"

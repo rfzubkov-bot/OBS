@@ -36,3 +36,15 @@ func TestAWGOfferOnlyOnRequest(t *testing.T) {
 		t.Fatal("старому клиенту поле не добавляется")
 	}
 }
+
+// Две установки на одной машине не делят интерфейс, подсеть и порт (журнал 25.12).
+func TestAWGSecondInstanceIsSeparate(t *testing.T) {
+	if awgIfaceName != "wdttawg" || awgPortFor(awgDefaultPort) != 56010 {
+		t.Fatal(awgIfaceName, awgPortFor(awgDefaultPort))
+	}
+	applyInstance("obs")
+	if awgIfaceName != "obsawg" || awgPeerIP(0).String() != "10.78.0.2" ||
+		awgPortFor(awgDefaultPort) != 57010 || awgPortFor(0) != 0 || awgPortFor(5000) != 5000 {
+		t.Fatal(awgIfaceName, awgPeerIP(0), awgPortFor(awgDefaultPort))
+	}
+}

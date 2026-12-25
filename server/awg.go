@@ -29,10 +29,25 @@ import (
 )
 
 const (
-	awgIfaceName = "wdttawg"
-	awgServerIP  = "10.77.0.1"
-	awgMaxPeers  = 60000
+	awgMaxPeers       = 60000
+	awgDefaultPort    = 56010
+	awgObsPort        = 57010
+	awgSharedIfaceOld = "wdttawg" // до 2.2.44 общий для обеих установок
 )
+
+// Вторая установка на той же машине меняет имя и подсеть в applyInstance.
+var (
+	awgIfaceName = awgSharedIfaceOld
+	awgServerIP  = "10.77.0.1"
+)
+
+// awgPortFor: порт 0 — выключен, порт по умолчанию у второй установки свой.
+func awgPortFor(port int) int {
+	if port == awgDefaultPort && awgIfaceName != awgSharedIfaceOld {
+		return awgObsPort
+	}
+	return port
+}
 
 type awgSettings struct {
 	PrivateKey string `json:"private_key"` // hex
@@ -97,6 +112,17 @@ func loadAWGSettings(dir string) (awgSettings, error) {
 func awgFirewall(port, rawPort int) error {
 	if !commandExists("iptables") {
 		return fmt.Errorf("нет iptables — без него из туннеля был бы открыт весь сервер")
+	}
+	if awgIfaceName != awgSharedIfaceOld {
+		// Правила этой установки до 2.2.44 закрыли бы интерфейс соседней.
+		for _, r := range [][]string{
+			{"INPUT", "-i", awgSharedIfaceOld, "-j", "DROP"},
+			{"INPUT", "-i", awgSharedIfaceOld, "-p", "udp", "--dport", strconv.Itoa(rawPort), "-j", "ACCEPT"},
+			{"FORWARD", "-i", awgSharedIfaceOld, "-j", "DROP"},
+			{"INPUT", "-p", "udp", "--dport", strconv.Itoa(awgDefaultPort), "-j", "ACCEPT"},
+		} {
+			runCmdSilent("iptables", append(append([]string{"-D"}, r...), "-m", "comment", "--comment", iptRawComment)...)
+		}
 	}
 	rules := [][]string{
 		// Порядок вставки в начало цепочки: сначала запрет, поверх него разрешение.
@@ -168,10 +194,11 @@ func startAWG(configDir string, port, rawPort int) (*awgServer, error) {
 	}, nil
 }
 
-// awgPeerIP — n-й адрес клиента в 10.77.0.0/16, начиная с 10.77.0.2.
+// awgPeerIP — n-й адрес клиента в /16 сервера, начиная с x.x.0.2.
 func awgPeerIP(n int) netip.Addr {
 	v := n + 2
-	return netip.AddrFrom4([4]byte{10, 77, byte(v >> 8), byte(v)})
+	a := netip.MustParseAddr(awgServerIP).As4()
+	return netip.AddrFrom4([4]byte{a[0], a[1], byte(v >> 8), byte(v)})
 }
 
 // offer регистрирует ключ из приветствия и возвращает поле для RAWCONF;
