@@ -789,6 +789,9 @@ func handleStatsMe(w http.ResponseWriter, r *http.Request) {
 	v["auto_reset"] = d.store.AutoReset()
 	v["network"] = d.acct.NetTypeOf(c.Device).String()
 	v["timezone"] = rules.Loc.String()
+	if days, err := d.store.Days(c.Config, rules.Primary, time.Now().AddDate(0, 0, -30)); err == nil {
+		v["days"] = days
+	}
 	statsJSON(w, http.StatusOK, v)
 }
 

@@ -23,7 +23,7 @@ class TrafficStatsClientTest {
         assertEquals("0,0 ГБ", TrafficStatsClient.gb(0))
         assertEquals("1 МБ", TrafficStatsClient.gb(1))
         assertEquals("50 МБ", TrafficStatsClient.gb(50L * 1048576))
-        assertEquals("0,1 ГБ", TrafficStatsClient.gb(107374182L))
+        assertEquals("1,0 ГБ", TrafficStatsClient.gb(1073741824L))
     }
 
     @Test

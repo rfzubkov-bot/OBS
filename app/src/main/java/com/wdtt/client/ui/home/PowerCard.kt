@@ -303,11 +303,13 @@ private fun PowerCapsules(
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            val labelStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
+            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
             PowerLevel.entries.forEach { l ->
                 val selected = l == level && !auto
                 val bg by androidx.compose.animation.animateColorAsState(if (selected) scheme.primary else Color.Transparent, label = "cap")
                 val fg by androidx.compose.animation.animateColorAsState(if (selected) scheme.onPrimary else scheme.onSurfaceVariant, label = "capText")
-                Box(
+                androidx.compose.foundation.layout.BoxWithConstraints(
                     Modifier
                         .weight(1f)
                         .height(40.dp)
@@ -321,7 +323,11 @@ private fun PowerCapsules(
                         ) { choose(l) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(l.short, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = fg, maxLines = 1)
+                    // Размер один на все три: по самой длинной надписи, при крупном шрифте телефона — меньше.
+                    val room = with(androidx.compose.ui.platform.LocalDensity.current) { (maxWidth - 16.dp).toPx() }
+                    val widest = remember(labelStyle, measurer, room) { PowerLevel.entries.maxOf { measurer.measure(it.short, labelStyle).size.width } }
+                    val fit = (room / widest).coerceAtMost(1f)
+                    Text(l.short, style = labelStyle.copy(fontSize = labelStyle.fontSize * fit), color = fg, maxLines = 1, softWrap = false)
                 }
             }
         }

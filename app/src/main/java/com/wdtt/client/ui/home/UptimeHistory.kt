@@ -27,7 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -43,7 +42,6 @@ import com.wdtt.client.lite.UptimeMark
 import com.wdtt.client.lite.UptimeMarks
 import com.wdtt.client.lite.UptimeSpan
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -96,8 +94,6 @@ internal fun steadyPercent(days: List<UptimeDay>): Int? {
 internal fun rememberUptimeDays(marks: List<UptimeMark>, now: Long): Pair<Long, List<UptimeDay>> =
     remember(marks, now / 60_000) { now to UptimeMarks.days(marks, now) }
 
-private fun dayName(start: Long) = SimpleDateFormat("d MMMM", Locale("ru")).format(Date(start))
-
 /** Лента выбранного дня и столбики за 30 дней: нажатие на столбик выбирает день. */
 @Composable
 internal fun UptimeHistory(marks: List<UptimeMark>, now: Long) {
@@ -121,17 +117,18 @@ internal fun UptimeHistory(marks: List<UptimeMark>, now: Long) {
             Text("30 дней", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
             steadyPercent(days)?.let { Text("без обрывов $it %", fontSize = 12.sp, color = scheme.onSurfaceVariant) }
         }
-        MonthBars(days, day) { chosen = it.start; picked = null }
-        Row(Modifier.fillMaxWidth()) {
-            val first = remember(days.first().start) {
-                Calendar.getInstance().apply { timeInMillis = days.first().start; add(Calendar.DAY_OF_YEAR, 1 - UptimeMarks.DAYS) }.timeInMillis
+        val bars = remember(at, days) {
+            val known = days.associateBy { it.start }
+            lastDays(at, UptimeMarks.DAYS).map { start ->
+                DayBar(start, known[start]?.let { d -> names.map { (state, _) -> color(state) to d.ms(state).toFloat() / (d.end - d.start) } }.orEmpty())
             }
-            Text(dayName(first), fontSize = 11.sp, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            Text("сегодня", fontSize = 11.sp, color = scheme.onSurfaceVariant)
+        }
+        DayBars(bars, day.start, "Время по дням") { start ->
+            if (days.any { it.start == start }) { chosen = start; picked = null }
         }
         ColorLegend(names.map { (state, name) -> color(state) to name })
     }
-    Text("Нажатие на столбик выбирает день, нажатие на ленту показывает время и состояние.", fontSize = 12.sp, color = scheme.onSurfaceVariant)
+    Text("Столбики сдвигаются в сторону, нажатие выбирает день.\nНажатие на ленту показывает время и состояние.", fontSize = 12.sp, color = scheme.onSurfaceVariant)
 }
 
 @Composable
@@ -149,7 +146,7 @@ private fun DayStrip(day: UptimeDay, today: Boolean, now: Long, picked: Long?, o
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            if (today) "Сегодня" else SimpleDateFormat("EE, d MMMM", Locale("ru")).format(Date(day.start)).replaceFirstChar { it.uppercase() },
+            dayTitle(day.start, today),
             style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
         )
         Text(
@@ -186,39 +183,4 @@ private fun DayStrip(day: UptimeDay, today: Boolean, now: Long, picked: Long?, o
         if (lists > 0) "белые списки: ${durationText(lists)}" else null,
     )
     if (notes.isNotEmpty()) Text(notes.joinToString(" · ").replaceFirstChar { it.uppercase() }, fontSize = 12.sp, color = scheme.onSurfaceVariant)
-}
-
-/** Столбик — день: высота по часам, цвета снизу вверх как на ленте. Сегодня справа. */
-@Composable
-private fun MonthBars(days: List<UptimeDay>, chosen: UptimeDay, onDay: (UptimeDay) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val tap by rememberUpdatedState { part: Float ->
-        days.getOrNull(UptimeMarks.DAYS - 1 - (part * UptimeMarks.DAYS).toInt().coerceIn(0, UptimeMarks.DAYS - 1))?.let(onDay)
-        Unit
-    }
-    Canvas(
-        Modifier.fillMaxWidth().height(72.dp)
-            .semantics { contentDescription = "Столбики за 30 дней" }
-            .pointerInput(Unit) { detectTapGestures { tap(it.x / size.width) } },
-    ) {
-        val slot = size.width / UptimeMarks.DAYS
-        val bar = slot * 0.72f
-        val corner = CornerRadius(2.dp.toPx())
-        for (i in 0 until UptimeMarks.DAYS) {
-            val x = size.width - slot * (i + 1) + (slot - bar) / 2
-            val day = days.getOrNull(i)
-            val selected = day === chosen
-            drawRoundRect(scheme.outline.copy(alpha = if (selected) 0.35f else 0.15f), Offset(x, 0f), Size(bar, size.height), corner)
-            if (day == null) continue
-            var y = size.height
-            for ((state, _) in names) {
-                val ms = day.ms(state)
-                if (ms <= 0) continue
-                // Короткий обрыв тоже виден.
-                val h = minOf((ms.toFloat() / (day.end - day.start) * size.height).coerceAtLeast(2.dp.toPx()), y)
-                y -= h
-                drawRect(color(state).copy(alpha = if (selected) 1f else 0.55f), Offset(x, y), Size(bar, h))
-            }
-        }
-    }
 }

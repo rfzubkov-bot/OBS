@@ -98,18 +98,19 @@ internal fun axisTicks(range: ClosedFloatingPointRange<Float>): List<Float> {
         .takeWhile { it <= range.endInclusive }.map { it.toFloat() }.toList()
 }
 
-/** Плитка показателя: название сверху, крупное значение справа. */
+/** Плитка показателя: название, крупное значение, под ним — пояснение. */
 @Composable
 internal fun RowScope.StatBox(label: String, value: String, note: String = "", noteColor: Color? = null) {
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(scheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Row(Modifier.fillMaxWidth()) {
-            Text(label, fontSize = 12.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (note.isNotEmpty()) Text(note, fontSize = 12.sp, color = noteColor ?: scheme.onSurfaceVariant, maxLines = 1)
-        }
+        Text(label, fontSize = 12.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
             value, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth(),
+        )
+        if (note.isNotEmpty()) Text(
+            note, fontSize = 12.sp, color = noteColor ?: scheme.onSurfaceVariant,
+            maxLines = 1, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -257,8 +258,8 @@ internal fun SpeedSection() {
     val down = remember(last, session) { SessionTracker.downMb() }
     val up = remember(last, session) { SessionTracker.upMb() }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        StatBox("Получено", last?.let { "${mbit(it.downMbit)} Мбит/с" } ?: "—", "↓ ${megabytes(down)}", DownColor)
-        StatBox("Отправлено", last?.let { "${mbit(it.upMbit)} Мбит/с" } ?: "—", "↑ ${megabytes(up)}", UpColor)
+        StatBox("↓ Получено", megabytes(down), last?.let { "${mbit(it.downMbit)} Мбит/с" }.orEmpty(), DownColor)
+        StatBox("↑ Отправлено", megabytes(up), last?.let { "${mbit(it.upMbit)} Мбит/с" }.orEmpty(), UpColor)
     }
     ChartRange(window) { window = it }
     HistoryChart(

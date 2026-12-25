@@ -10,7 +10,9 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.wdtt.client.ConnectionProfile
 import com.wdtt.client.lite.RawLog
@@ -180,10 +182,7 @@ class SheetScreenshots {
         sheet("sheet_time", before = {
             compose.mainClock.autoAdvance = true
             compose.onNodeWithContentDescription("Лента: 24 декабря").assertExists()
-            // Четвёртый столбик справа — 21 декабря.
-            compose.onNodeWithContentDescription("Столбики за 30 дней").performTouchInput {
-                click(androidx.compose.ui.geometry.Offset(width * (26.5f / 30), centerY))
-            }
+            compose.onNodeWithContentDescription("Столбик: 21 декабря").performTouchInput { click(center) }
             compose.waitForIdle()
         }) {
             com.wdtt.client.ui.components.surface.ArdttBottomSheet(onDismissRequest = {}) {
@@ -192,6 +191,57 @@ class SheetScreenshots {
         }
         compose.onNodeWithContentDescription("Лента: 21 декабря").assertExists()
         compose.onNode(androidx.compose.ui.test.hasText("1:02:07")).assertExists()
+        // Сдвиг открывает ранние дни: их столбик появляется и нажимается.
+        compose.onNodeWithContentDescription("Столбик: 5 декабря").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Время по дням").performTouchInput {
+            swipe(androidx.compose.ui.geometry.Offset(width * 0.1f, centerY), androidx.compose.ui.geometry.Offset(width * 0.9f, centerY), 600)
+            swipe(androidx.compose.ui.geometry.Offset(width * 0.1f, centerY), androidx.compose.ui.geometry.Offset(width * 0.9f, centerY), 600)
+            swipe(androidx.compose.ui.geometry.Offset(width * 0.1f, centerY), androidx.compose.ui.geometry.Offset(width * 0.9f, centerY), 600)
+        }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Время по дням").performScrollToKey(today - 19 * 24 * h)
+        compose.onNodeWithContentDescription("Столбик: 5 декабря").performTouchInput { click(center) }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Лента: 5 декабря").assertExists()
+    }
+
+    /** Трафик по дням: ответ сервера → столбики; нажатие показывает Россию и зарубеж того дня. */
+    @Test fun trafficDaysPick() {
+        val today = java.util.Calendar.getInstance().apply { set(2026, 11, 26, 14, 0, 0) }.timeInMillis
+        val mb = 1024L * 1024
+        val json = (0..12).joinToString(",") { d ->
+            """{"day":"2026-12-%02d","ru_in":%d,"ru_out":%d,"foreign_in":%d,"foreign_out":%d}"""
+                .format(26 - d, (40 + d * 37 % 200) * mb, 6 * mb, (150 + d * 97 % 700) * mb, 21 * mb)
+        }
+        val days = com.wdtt.client.lite.TrafficStatsClient.parseMe(org.json.JSONObject("""{"days":[$json]}"""), 0L).days
+        org.junit.Assert.assertEquals(13, days.size)
+        org.junit.Assert.assertEquals(217 * mb, days.getValue("2026-12-26").total)
+        org.junit.Assert.assertTrue(com.wdtt.client.lite.TrafficStatsClient.parseMe(org.json.JSONObject("{}"), 0L).days.isEmpty())
+        sheet("sheet_traffic_days", before = {
+            compose.mainClock.autoAdvance = true
+            compose.onNodeWithContentDescription("Столбик: 24 декабря").performTouchInput { click(center) }
+            compose.waitForIdle()
+        }) {
+            com.wdtt.client.ui.components.surface.ArdttBottomSheet(onDismissRequest = {}) { com.wdtt.client.ui.home.TrafficDays(days, today) }
+        }
+        compose.onNode(androidx.compose.ui.test.hasText("Чт, 24 декабря")).assertExists()
+    }
+
+    /** Крупный шрифт телефона: надписи мощности остаются внутри кнопок. */
+    @Test fun powerLargeFont() {
+        compose.setContent {
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            ArdttTheme("dark") {
+                androidx.compose.foundation.layout.Column(Modifier.background(MaterialTheme.colorScheme.background)) {
+                    listOf(1f, 1.3f).forEach { scale ->
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, scale),
+                        ) { com.wdtt.client.ui.home.PowerCard(level = com.wdtt.client.lite.PowerLevel.Stable, locked = false, onLevelChange = {}, compact = true) }
+                    }
+                }
+            }
+        }
+        captureScreenRoboImage("build/outputs/roborazzi/power_font.png")
     }
 
     @Test fun uptimeHistory() {

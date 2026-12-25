@@ -45,7 +45,7 @@ func OpenStore(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema + periodsSchema); err != nil {
+	if _, err := db.Exec(schema + periodsSchema + daysSchema); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -258,6 +258,9 @@ func (s *Store) AddBuckets(b map[BucketKey]Bytes, at time.Time) error {
 	// 2.2.19: тот же прирост — в текущий период ключа (сбрасывается вручную и 1-го
 	// числа). До помесячной таблицы: первый период забирает из неё уже посчитанное.
 	if err := addCounters(tx, b, at, loc); err != nil {
+		return err
+	}
+	if err := addDays(tx, b, at, loc); err != nil {
 		return err
 	}
 	st, err := tx.Prepare(`INSERT INTO traffic(config, month, method, category, bytes_in, bytes_out, updated) VALUES(?, ?, ?, ?, ?, ?, ?)

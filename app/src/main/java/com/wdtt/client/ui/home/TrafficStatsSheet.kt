@@ -163,6 +163,7 @@ fun TrafficStatsSheet(onDismiss: () -> Unit) {
                 ShareRing("Россия", s.split.ru, s.split.total, RussiaColor, s.split.ruIn, s.split.ruOut)
                 ShareRing("Зарубеж", s.split.foreign, s.split.total, ForeignColor, s.split.foreignIn, s.split.foreignOut)
             }
+            if (s.days.isNotEmpty()) TrafficDays(s.days)
             Text(
                 "Учтён только мобильный интернет через VPN." + if (s.autoReset) " Счёт начинается заново 1-го числа." else "",
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
@@ -195,6 +196,52 @@ fun TrafficStatsSheet(onDismiss: () -> Unit) {
                 ClientsSection(t)
             }
         }
+    }
+}
+
+/** Трафик по дням: столбики за 30 дней, под ними — Россия и зарубеж выбранного дня. */
+@Composable
+internal fun TrafficDays(days: Map<String, TrafficStatsClient.Split>, now: Long = System.currentTimeMillis()) {
+    val scheme = MaterialTheme.colorScheme
+    val today = lastDays(now, 1).first()
+    val list = remember(days, today) {
+        val key = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        lastDays(now, 30).map { it to days[key.format(Date(it))] }
+    }
+    var chosen by remember { mutableStateOf<Long?>(null) }
+    val start = list.firstOrNull { it.first == chosen }?.first ?: today
+    val split = list.first { it.first == start }.second ?: TrafficStatsClient.Split(0, 0, 0)
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(scheme.surfaceVariant).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth()) {
+            Text(dayTitle(start, start == today), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text(TrafficStatsClient.gb(split.total), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+        }
+        val bars = remember(list) {
+            val top = list.maxOf { it.second?.total ?: 0L }.coerceAtLeast(1L).toFloat()
+            list.map { (at, d) -> DayBar(at, if (d == null) emptyList() else listOf(RussiaColor to d.ru / top, ForeignColor to d.foreign / top)) }
+        }
+        DayBars(bars, start, "Трафик по дням") { chosen = it }
+        DayShare("Россия", split.ru, split.total, RussiaColor, split.ruIn, split.ruOut)
+        DayShare("Зарубеж", split.foreign, split.total, ForeignColor, split.foreignIn, split.foreignOut)
+    }
+}
+
+@Composable
+private fun DayShare(title: String, part: Long, total: Long, color: Color, down: Long, up: Long) {
+    val scheme = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(color))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium)
+            Text("↓ ${TrafficStatsClient.gb(down)}  ↑ ${TrafficStatsClient.gb(up)}", fontSize = 11.sp, color = scheme.onSurfaceVariant)
+        }
+        Text(
+            "${TrafficStatsClient.gb(part)} · ${TrafficStatsClient.percent(part, total)}%",
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+        )
     }
 }
 

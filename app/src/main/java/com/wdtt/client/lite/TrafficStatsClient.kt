@@ -34,6 +34,8 @@ object TrafficStatsClient {
         val autoReset: Boolean,
         val updatedSec: Long,
         val savedMs: Long,
+        /** День «2026-12-26» → трафик; пусто — сервер старше 2.2.51 или данных ещё нет. */
+        val days: Map<String, Split> = emptyMap(),
     )
 
     data class Period(val id: String, val label: String, val start: Long, val end: Long, val methods: Map<String, Split>)
@@ -67,7 +69,7 @@ object TrafficStatsClient {
         o?.optLong("ru_in") ?: 0L, o?.optLong("ru_out") ?: 0L, o?.optLong("foreign_in") ?: 0L, o?.optLong("foreign_out") ?: 0L,
     )
 
-    private fun parseMe(o: JSONObject, savedMs: Long) = Summary(
+    internal fun parseMe(o: JSONObject, savedMs: Long) = Summary(
         month = o.optString("month"),
         method = o.optString("method"),
         split = split(o),
@@ -75,6 +77,13 @@ object TrafficStatsClient {
         autoReset = o.optBoolean("auto_reset", true),
         updatedSec = o.optLong("updated"),
         savedMs = savedMs,
+        days = o.optJSONArray("days")?.let { a ->
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }.associate { d ->
+                val ruIn = d.optLong("ru_in"); val ruOut = d.optLong("ru_out")
+                val foIn = d.optLong("foreign_in"); val foOut = d.optLong("foreign_out")
+                d.optString("day") to Split(ruIn + ruOut + foIn + foOut, ruIn + ruOut, foIn + foOut, ruIn, ruOut, foIn, foOut)
+            }
+        }.orEmpty(),
     )
 
     private fun key(profileId: String) = "me_" + profileId.ifBlank { "_" }
@@ -183,8 +192,8 @@ object TrafficStatsClient {
         return "с " + java.text.SimpleDateFormat(fmt, java.util.Locale("ru")).format(d)
     }
 
-    /** Байты в ГБ с одним знаком: «12,3 ГБ»; меньше 0,1 ГБ — в МБ. */
-    fun gb(bytes: Long): String = if (bytes in 1 until 107374182L)
+    /** Байты в ГБ с одним знаком: «12,3 ГБ»; меньше 1 ГБ — в МБ. */
+    fun gb(bytes: Long): String = if (bytes in 1 until 1073741824L)
         String.format(java.util.Locale("ru"), "%d МБ", ((bytes + 524287) / 1048576).coerceAtLeast(1))
     else String.format(java.util.Locale("ru"), "%.1f ГБ", bytes / 1073741824.0)
 
