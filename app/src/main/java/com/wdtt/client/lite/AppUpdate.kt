@@ -299,6 +299,21 @@ object AppUpdate {
         }
     }.flowOn(Dispatchers.IO)
 
+    private const val AUTO_RETRY_MS = 24 * 3600_000L
+
+    /** Одна и та же версия сама ставится не чаще раза в сутки: отказ в системном окне не повторяется при каждом открытии. */
+    internal fun autoDue(triedVersion: String?, triedMs: Long, version: String, nowMs: Long): Boolean =
+        triedVersion != version || nowMs - triedMs !in 0 until AUTO_RETRY_MS
+
+    fun autoDue(context: Context, version: String): Boolean {
+        val p = context.getSharedPreferences(PREFS_CHECK, Context.MODE_PRIVATE)
+        return autoDue(p.getString("auto_version", null), p.getLong("auto_ms", 0L), version, System.currentTimeMillis())
+    }
+
+    fun markAuto(context: Context, version: String) =
+        context.getSharedPreferences(PREFS_CHECK, Context.MODE_PRIVATE).edit()
+            .putString("auto_version", version).putLong("auto_ms", System.currentTimeMillis()).apply()
+
     /** False until the user allows this app to install apps (Android 8+). */
     fun canInstall(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
 

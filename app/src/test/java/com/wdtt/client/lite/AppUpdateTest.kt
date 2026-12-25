@@ -40,4 +40,13 @@ class AppUpdateTest {
         assertEquals("127.0.0.1", at.hostString)
         assertEquals(java.net.Proxy.NO_PROXY, up[1])
     }
+
+    @Test
+    fun autoInstallTriesAVersionOnceADay() {
+        val day = 24 * 3600_000L
+        org.junit.Assert.assertTrue(AppUpdate.autoDue(null, 0L, "2.2.46", day))
+        org.junit.Assert.assertTrue(AppUpdate.autoDue("2.2.45", day, "2.2.46", day + 1))
+        org.junit.Assert.assertFalse(AppUpdate.autoDue("2.2.46", day, "2.2.46", day + 1))
+        org.junit.Assert.assertTrue(AppUpdate.autoDue("2.2.46", day, "2.2.46", 2 * day))
+    }
 }

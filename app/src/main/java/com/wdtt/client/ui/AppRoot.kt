@@ -1,6 +1,7 @@
 package com.wdtt.client.ui
 
 import androidx.compose.animation.AnimatedContent
+import kotlinx.coroutines.launch
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -41,7 +42,11 @@ fun AppRoot(settingsStore: SettingsStore) {
     var route by rememberSaveable { mutableStateOf(Routes.HOME) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val update by com.wdtt.client.lite.AppUpdate.available.collectAsState()
-    androidx.compose.runtime.LaunchedEffect(Unit) { com.wdtt.client.lite.AppUpdate.checkIfDue(context) }
+    val updateScope = androidx.compose.runtime.rememberCoroutineScope()
+    // 2.2.45: и при возврате в приложение, не только при создании экрана.
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) {
+        updateScope.launch { com.wdtt.client.lite.AppUpdate.checkIfDue(context) }
+    }
     val lite = androidx.compose.runtime.remember { com.wdtt.client.lite.LiteSettings(context) }
     val glassOn by lite.liquidGlass.collectAsState(true)
     val glassLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
