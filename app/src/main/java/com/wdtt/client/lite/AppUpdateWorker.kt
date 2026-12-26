@@ -16,8 +16,11 @@ import androidx.core.content.ContextCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.workDataOf
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.wdtt.client.MainActivity
@@ -86,6 +89,7 @@ class AppUpdateWorker(context: Context, params: WorkerParameters) : CoroutineWor
                     (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
                 val pi = PendingIntent.getBroadcast(context, id, intent, flags)
                 markReconnect(context, com.wdtt.client.TunnelManager.running.value)
+                if (com.wdtt.client.TunnelManager.running.value) UpdateReconnectWorker.schedule(context, version)
                 RawLog.add("[UPDATE] installing $version")
                 session.commit(pi.intentSender)
             }
@@ -157,6 +161,36 @@ class AppUpdateWorker(context: Context, params: WorkerParameters) : CoroutineWor
         if (done !is AppUpdate.Download.Done) return Result.retry()
         return runCatching { installSilently(ctx, done.file, release.version) }
             .fold({ Result.success() }, { RawLog.add("[UPDATE] install failed: ${it.message}"); Result.retry() })
+    }
+}
+
+/**
+ * 2.2.53: если прошивка не сообщила приложению об обновлении (BootReceiver), VPN поднимает эта
+ * разовая задача через 2 минуты. Без повторов.
+ */
+class UpdateReconnectWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val ctx = applicationContext
+        if (AppUpdate.installedVersion(ctx) != inputData.getString("version")) return Result.success()
+        if (AppUpdateWorker.takeReconnect(ctx) && !com.wdtt.client.TunnelManager.running.value &&
+            runCatching { android.net.VpnService.prepare(ctx) == null }.getOrDefault(false)
+        ) {
+            RawLog.add("[UPDATE] VPN после обновления поднимает запасная задача")
+            com.wdtt.client.TunnelControl.startFromSavedSettings(ctx)
+        }
+        return Result.success()
+    }
+
+    companion object {
+        fun schedule(context: Context, version: String) {
+            runCatching {
+                WorkManager.getInstance(context).enqueueUniqueWork(
+                    "update-reconnect", ExistingWorkPolicy.REPLACE,
+                    OneTimeWorkRequestBuilder<UpdateReconnectWorker>()
+                        .setInitialDelay(2, TimeUnit.MINUTES).setInputData(workDataOf("version" to version)).build(),
+                )
+            }
+        }
     }
 }
 

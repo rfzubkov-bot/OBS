@@ -70,8 +70,8 @@ object AppUpdate {
     @Volatile private var lastAutoCheckMs = 0L
 
     /**
-     * 2.2.17: обновления проверяются только при открытии приложения (и кнопкой «Проверить»):
-     * фоновая задача отключена. Повтор чаще раза в минуту не идёт в сеть (время — на диске).
+     * 2.2.17: обновления проверяются при открытии приложения (и кнопкой «Проверить»), системная
+     * фоновая задача отключена; при включённом VPN — [whileConnected]. Повтор чаще раза в минуту не идёт в сеть (время — на диске).
      */
     suspend fun checkIfDue(context: Context) {
         lastAutoCheckMs = System.currentTimeMillis()
@@ -236,7 +236,7 @@ object AppUpdate {
     private val installScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
     /** 2.2.47: загрузка живёт вместе с приложением: уход с экрана её обрывал, и она начиналась с нуля. */
-    fun downloadAndInstall(context: Context, release: Release) {
+    fun downloadAndInstall(context: Context, release: Release, background: Boolean = false) {
         if (!progress.compareAndSet(null, 0f)) return
         error.value = null
         val app = context.applicationContext
@@ -248,6 +248,10 @@ object AppUpdate {
                         is Download.Done -> {
                             // Установка закрывает приложение и оборвала бы установку сервера.
                             com.wdtt.client.servers.SshDeployer.progress.first { !it.running }
+                            if (background && !awaitQuiet(app)) {
+                                RawLog.add("[UPDATE] фоновая установка отложена: телефоном пользуются")
+                                return@collect
+                            }
                             markAuto(app, release.version)
                             // Through the system installer session: OBS becomes the installer of the
                             // app, so the next updates install by themselves (Android 12+).
@@ -267,8 +271,50 @@ object AppUpdate {
         }
     }
 
+    /** Фоновая проверка при включённом VPN — не чаще. */
+    internal const val VPN_CHECK_GAP_MS = 3 * 3600_000L
+    /** За 5 минут прошло больше — через VPN что-то качают, не прерываем. */
+    internal const val BUSY_BYTES = 20L * 1024 * 1024
+    private const val QUIET_WAIT_MS = 30 * 60_000L
+    private const val QUIET_STEP_MS = 30_000L
+
+    internal fun backgroundDue(lastMs: Long, nowMs: Long, bytes: Long): Boolean =
+        bytes < BUSY_BYTES && nowMs - lastMs !in 0 until VPN_CHECK_GAP_MS
+
+    /** Экран выключен, нет звонка и музыки: перерыв связи на несколько секунд не помешает. */
+    private fun quiet(context: Context): Boolean {
+        val audio = context.getSystemService(android.media.AudioManager::class.java)
+        return context.getSystemService(android.os.PowerManager::class.java)?.isInteractive == false &&
+            (audio == null || (audio.mode == android.media.AudioManager.MODE_NORMAL && !audio.isMusicActive))
+    }
+
+    /** Файл уже скачан: ждём выключенного экрана или открытого OBS (тогда ставим, как при открытии). */
+    private suspend fun awaitQuiet(context: Context): Boolean = kotlinx.coroutines.withTimeoutOrNull(QUIET_WAIT_MS) {
+        while (!quiet(context) && !com.wdtt.client.MainActivity.isForeground) kotlinx.coroutines.delay(QUIET_STEP_MS)
+        true
+    } ?: false
+
+    /**
+     * 2.2.53: обновление без открытия приложения, пока включён VPN. Вызывается замером батареи раз
+     * в 5 минут: своих будильников и системных задач нет (в 2.2.12–2.2.16 они грели vivo).
+     * Версию, от которой отказалась система, фон второй раз не ставит: её предложит открытое приложение.
+     */
+    fun whileConnected(context: Context, bytes: Long) {
+        val app = context.applicationContext
+        if (!com.wdtt.client.TunnelManager.running.value || com.wdtt.client.MainActivity.isForeground || !quiet(app)) return
+        val disk = app.getSharedPreferences(PREFS_CHECK, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (!backgroundDue(disk.getLong("vpn_ms", 0L), now, bytes)) return
+        disk.edit().putLong("vpn_ms", now).apply()
+        installScope.launch {
+            val found = (check(app, "VPN включён", force = true) as? Check.Available)?.release ?: return@launch
+            if (disk.getString("auto_version", null) == found.version) return@launch
+            autoInstall(app, background = true)
+        }
+    }
+
     /** 2.2.45: найденная версия скачивается и ставится сама; после неудачной загрузки — снова при следующем открытии. */
-    suspend fun autoInstall(context: Context) {
+    suspend fun autoInstall(context: Context, background: Boolean = false) {
         val rel = available.value ?: return
         val later = LiteSettings(context).updatePostponed.first()
         if (later != null && later.first == rel.version && System.currentTimeMillis() < later.second) return
@@ -278,7 +324,7 @@ object AppUpdate {
             return
         }
         RawLog.add("[UPDATE] автоматическая загрузка ${rel.version}")
-        downloadAndInstall(context, rel)
+        downloadAndInstall(context, rel, background)
     }
 
     internal fun parse(json: JSONObject): Release? {

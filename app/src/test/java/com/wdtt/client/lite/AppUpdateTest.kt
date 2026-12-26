@@ -42,6 +42,17 @@ class AppUpdateTest {
     }
 
     @Test
+    fun backgroundCheckIsRareAndDoesNotInterruptDownloads() {
+        val gap = AppUpdate.VPN_CHECK_GAP_MS
+        assertTrue(AppUpdate.backgroundDue(0L, 10 * gap, 1_000))
+        assertFalse(AppUpdate.backgroundDue(10 * gap, 10 * gap + 300_000, 1_000))
+        assertTrue(AppUpdate.backgroundDue(10 * gap, 11 * gap, 1_000))
+        assertFalse(AppUpdate.backgroundDue(0L, 10 * gap, AppUpdate.BUSY_BYTES))
+        // Часы перевели назад: проверка не застревает.
+        assertTrue(AppUpdate.backgroundDue(10 * gap, gap, 1_000))
+    }
+
+    @Test
     fun autoInstallTriesAVersionOnceADay() {
         val day = 24 * 3600_000L
         org.junit.Assert.assertTrue(AppUpdate.autoDue(null, 0L, "2.2.46", day))

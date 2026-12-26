@@ -139,6 +139,7 @@ object EnergyStats {
                 ", потоков ${s.workers}, ${"%.0f".format(Locale.US, temp)}°C" +
                 if (top.isEmpty()) "" else "; нити приложения: $top"
         )
+        AppUpdate.whileConnected(context, s.rxBytes + s.txBytes)
     }
 
     private fun counters(): Counters {
