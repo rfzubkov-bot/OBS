@@ -394,9 +394,10 @@ fw_cleanup_wdtt_rules() {
     fi
 }
 
+# Аргументы — дополнительные условия find: что ещё сохранить (! -name …).
 cleanup_config_dir_keep_access_db() {
     [ -d "$WDTT_CONFIG_DIR" ] || return 0
-    find "$WDTT_CONFIG_DIR" -mindepth 1 -maxdepth 1 ! -name "$WDTT_ACCESS_DB" -exec rm -rf {} + 2>/dev/null || true
+    find "$WDTT_CONFIG_DIR" -mindepth 1 -maxdepth 1 ! -name "$WDTT_ACCESS_DB" "$@" -exec rm -rf {} + 2>/dev/null || true
     [ -f "$WDTT_CONFIG_DIR/$WDTT_ACCESS_DB" ] && chmod 600 "$WDTT_CONFIG_DIR/$WDTT_ACCESS_DB" 2>/dev/null || true
 }
 
@@ -423,9 +424,11 @@ wdtt_cleanup() {
     fw_cleanup_wdtt_rules "$(detect_wan_interface)"
 
     rm -f ${BIN_PATH} 2>/dev/null || true
-    cleanup_config_dir_keep_access_db
+    # 2.2.52: отчёты пользователей, отказы и статистика переживают переустановку.
+    cleanup_config_dir_keep_access_db ! -name reports ! -name rejects.log ! -name 'traffic_stats.db*' \
+        ! -name server_traffic.json ! -name devices_info.json
 
-    echo "✓ Очистка завершена (база доступа сохранена)"
+    echo "✓ Очистка завершена (база доступа, отчёты и статистика сохранены)"
 }
 
 # ─── Sysctl тюнинг ───────────────────────────────────────────────────────────

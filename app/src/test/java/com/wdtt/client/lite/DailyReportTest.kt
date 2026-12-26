@@ -1,7 +1,6 @@
 package com.wdtt.client.lite
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.text.SimpleDateFormat
@@ -28,8 +27,8 @@ class DailyReportTest {
         val log = "2026/12/22 10:00:00.000 ОБРЫВ старый\n" +
             "2026/12/24 10:00:00.000 всё хорошо\n" +
             "2026/12/24 11:00:00.000 ОБРЫВ новый"
-        assertEquals("2026/12/24 11:00:00.000 ОБРЫВ новый", DailyReport.build(log, now))
-        assertNull(DailyReport.build("2026/12/24 10:00:00.000 всё хорошо", now))
+        assertEquals(listOf("2026/12/24 11:00:00.000 ОБРЫВ новый"), DailyReport.errors(log, now))
+        assertTrue(DailyReport.errors("2026/12/24 10:00:00.000 всё хорошо", now).isEmpty())
     }
 
     @Test
@@ -38,6 +37,45 @@ class DailyReportTest {
             "2026/12/24 11:00:01.000 [МАРШРУТ] Через VK (9 потоков): прямой путь до сервера не отвечает\n" +
             "2026/12/24 12:00:00.000 [СЕТЬ] Белые списки сняты: интернет снова открыт\n" +
             "2026/12/24 12:00:09.000 [МАРШРУТ] Напрямую до сервера (4 потоков)"
-        assertEquals(log, DailyReport.build(log, now))
+        assertEquals(log, DailyReport.errors(log, now).joinToString("\n"))
+    }
+
+    @Test
+    fun collapsesRepeatsAndKeepsMarkers() {
+        val log = "2026/12/24 11:00:00.000 ОБРЫВ новый\n" +
+            "===== 11:00:01.000 клиент завершился, код 1 =====\n" +
+            "2026/12/24 11:00:02.000 [ВОРКЕР #2] Ошибка (попытка 2): сервер не ответил за 5 с\n" +
+            "2026/12/24 11:00:03.000 [ВОРКЕР #14] Ошибка (попытка 3): сервер не ответил за 5 с\n" +
+            "2026/12/24 11:01:03.000 [ВОРКЕР #14] Ошибка (попытка 4): сервер не ответил за 5 с"
+        val got = DailyReport.collapse(DailyReport.since(log.lineSequence(), "2026/12/24 00:00:00").toList())
+        assertEquals(4, got.size)
+        assertTrue(got[1].startsWith("====="))
+        assertTrue(got[2].endsWith("5 с ×2"))
+    }
+
+    @Test
+    fun summaryComesFirstAndSizeIsLimited() {
+        val day = UptimeMarks.window(listOf(UptimeMark(0, Uptime.Works), UptimeMark(3_600_000, Uptime.Off)), 0, 7_200_000, 7_200_000)
+        val summary = DailyReport.summary(day, 3, "Авто", restricted = true, crashed = false)
+        val text = DailyReport.build(summary, "", "x".repeat(200_000), List(5_000) { "y".repeat(100) })
+        assertTrue(text, text.startsWith("[СВОДКА] сбоев связи: 3 · VPN работал 1 ч 0 мин"))
+        assertTrue("${text.length}", text.length <= DailyReport.LIMIT)
+    }
+
+    @Test
+    fun incidentsKeepTheirContextAndRules() {
+        val lines = listOf("2026/12/22 10:00:00 [СБОЙ СВЯЗИ] старый", "    a", "2026/12/24 10:00:00 [СБОЙ СВЯЗИ] новый", "    b")
+        assertEquals("2026/12/24 10:00:00 [СБОЙ СВЯЗИ] новый\n    b", Incidents.since(lines, "2026/12/23 22:00:00"))
+        assertEquals("", Incidents.since(lines, "2026/12/25 00:00:00"))
+        assertTrue(!Incidents.counts(drop = false, works = true, ms = 20_000))
+        assertTrue(Incidents.counts(drop = false, works = false, ms = 20_000))
+        assertTrue(Incidents.counts(drop = true, works = true, ms = 20_000))
+        assertTrue(!Incidents.counts(drop = true, works = true, ms = 10_000))
+    }
+
+    @Test
+    fun reportAfterIncidentIsNotTooOften() {
+        assertEquals(3 * 60_000L, DailyReportWorker.waitMs(now = 100 * 60_000L, sent = 0))
+        assertEquals(25 * 60_000L, DailyReportWorker.waitMs(now = 100 * 60_000L, sent = 95 * 60_000L))
     }
 }

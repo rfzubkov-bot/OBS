@@ -119,7 +119,7 @@ object RawLog {
         runCatching { writer?.flush() }
         buildString {
             for (f in listOf(previous(d), current(d))) {
-                if (f.isFile) append(runCatching { f.readText() }.getOrDefault(""))
+                if (f.isFile) append(runCatching { f.readText() }.getOrElse { "[ЖУРНАЛ] ${f.name} не прочитан: ${it.javaClass.simpleName}\n" })
             }
         }.ifEmpty { lines.joinToString("\n") }
     }

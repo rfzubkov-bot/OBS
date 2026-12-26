@@ -173,7 +173,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
 
     // Real connection stages from the client, for the ring and the line under the button.
     val pipeline by TunnelManager.connectionPipeline.collectAsStateWithLifecycle()
-    val stageView = com.wdtt.client.lite.ConnectionStages.view(pipeline)
+    val stageView = com.wdtt.client.lite.ConnectionStages.view(pipeline, active = state != TunnelUiState.Off)
         ?.takeIf { state == TunnelUiState.Connecting || it.failed }
 
     // Vibration on results: connected, or an attempt that ended without connecting.
@@ -470,15 +470,17 @@ private fun StatusLine(state: TunnelUiState, level: PowerLevel, stage: com.wdtt.
         else -> if (level == PowerLevel.Maximum) colors.neon[1] else colors.accent
     }
     val failed = stage?.failed == true
+    val lists by com.wdtt.client.WhitelistProbe.status.collectAsStateWithLifecycle()
+    val whitelist = lists == com.wdtt.client.WhitelistProbe.Status.WHITELIST
     val ledColor by animateColorAsState(if (failed) PingColors.Bad else led, tween(300), label = "led")
     val text = when {
-        stage != null -> com.wdtt.client.lite.ConnectionStages.line(stage)
+        stage != null -> com.wdtt.client.lite.ConnectionStages.line(stage, whitelist)
         state == TunnelUiState.Off -> problem ?: "Не подключено"
         state == TunnelUiState.Connecting -> problem ?: "Подключение…"
         else -> "Подключено"
     }
     // Shown while connecting: which stage out of how many.
-    val counter = stage?.takeIf { !it.failed && it.index < it.total }?.let { "${it.index + 1} из ${it.total}" }
+    val counter = stage?.takeIf { !it.failed && !it.retrying && it.index < it.total }?.let { "${it.index + 1} из ${it.total}" }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.size(8.dp).background(ledColor, CircleShape))
         androidx.compose.animation.AnimatedContent(

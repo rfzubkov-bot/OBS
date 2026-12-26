@@ -519,6 +519,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter) 
 		password = parts[1]
 	}
 	if !connectionCredentialMatches(clientConn, password) {
+		noteReject("неверный пароль", "", deviceID)
 		clientConn.Write([]byte("DENIED:wrong_password"))
 		return
 	}
@@ -535,16 +536,19 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter) 
 		entry, isGenPass := db.Passwords[password]
 		valid := isMainPass || (isGenPass && !isPasswordExpired(entry))
 		if valid && isGenPass && entry.IsDeactivated {
+			noteReject("ключ отключён", entry.Label, deviceID)
 			dbMutex.Unlock()
 			clientConn.Write([]byte("DENIED:deactivated"))
 			return
 		}
 		if valid && isGenPass && !entry.canConnectAndBind(deviceID) {
+			noteReject("нет места для устройства", entry.Label, deviceID)
 			dbMutex.Unlock()
 			clientConn.Write([]byte("DENIED:device_mismatch"))
 			return
 		}
 		if !valid {
+			noteReject(authRejectReason(entry), labelOf(entry), deviceID)
 			dbMutex.Unlock()
 			if isGenPass && isPasswordExpired(entry) {
 				clientConn.Write([]byte("DENIED:expired"))
@@ -610,6 +614,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter) 
 			}
 		}
 		if !valid || !bound {
+			noteReject(authRejectReason(entry), labelOf(entry), deviceID)
 			dbMutex.Unlock()
 			clientConn.Write([]byte("DENIED:device_mismatch"))
 			return

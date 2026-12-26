@@ -306,6 +306,12 @@ object EnergyStats {
         return sb.toString().trimEnd()
     }
 
+    /** Расход за последние сутки — для отчёта; пусто, если данных нет. */
+    fun daySummary(context: Context): String {
+        val dayAgo = System.currentTimeMillis() - 24 * 60 * 60_000L
+        return block("За сутки", samples(context).filter { it.timeMs >= dayAgo })
+    }
+
     private fun block(title: String, list: List<Sample>): String {
         if (list.isEmpty()) return ""
         val hours = list.sumOf { it.intervalS } / 3600.0

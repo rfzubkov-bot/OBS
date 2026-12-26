@@ -6,10 +6,13 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -116,6 +119,7 @@ func handleAdminReports(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out strings.Builder
+	out.WriteString(reportsOverview(time.Now()))
 	for _, f := range reportFiles(reportsDir()) {
 		if out.Len()+int(f.size) > reportReply {
 			break
@@ -126,4 +130,95 @@ func handleAdminReports(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeAdminJSON(w, http.StatusOK, map[string]string{"reports": out.String()})
+}
+
+const reportSummaryMark = "[СВОДКА] " // пишет приложение, DailyReport.kt
+
+var reportIncidents = regexp.MustCompile(`сбоев связи: (\d+)`)
+
+func agoText(d time.Duration) string {
+	if d < time.Hour {
+		return "меньше часа назад"
+	}
+	if d < 48*time.Hour {
+		return fmt.Sprintf("%d ч назад", int(d.Hours()))
+	}
+	return fmt.Sprintf("%d дн. назад", int(d.Hours()/24))
+}
+
+// reportsOverview — начало файла «пользователи»: строка на телефон по его
+// последнему отчёту (больше сбоев — выше), ключи без отчётов и отказы сервера.
+func reportsOverview(now time.Time) string {
+	type row struct {
+		text  string
+		count int
+	}
+	var rows []row
+	seenDevice, seenKey := map[string]bool{}, map[string]bool{}
+	for _, f := range reportFiles(reportsDir()) {
+		parts := strings.SplitN(strings.TrimSuffix(filepath.Base(f.path), ".txt"), "_", 2)
+		if len(parts) != 2 || seenDevice[parts[1]] {
+			continue
+		}
+		data, err := os.ReadFile(f.path)
+		if err != nil {
+			continue
+		}
+		seenDevice[parts[1]] = true
+		seenKey[strings.SplitN(parts[1], "_", 2)[0]] = true
+		lines := strings.Split(string(data), "\n")
+		r := row{text: strings.Trim(lines[0], "= ") + " (" + agoText(now.Sub(f.mod)) + ")\n"}
+		summary := "сводки нет: на телефоне старая версия приложения"
+		for _, l := range lines[1:] {
+			if rest, ok := strings.CutPrefix(l, reportSummaryMark); ok {
+				summary = rest
+				if m := reportIncidents.FindStringSubmatch(l); m != nil {
+					r.count, _ = strconv.Atoi(m[1])
+				}
+				break
+			}
+		}
+		r.text += "    " + summary + "\n"
+		rows = append(rows, r)
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].count > rows[j].count })
+
+	var out strings.Builder
+	out.WriteString("===== Сводка по пользователям =====\n")
+	for _, r := range rows {
+		out.WriteString(r.text)
+	}
+	var silent []string
+	dbMutex.Lock()
+	for password, e := range db.Passwords {
+		if e == nil || seenKey[profileKeyID(password)[:8]] {
+			continue
+		}
+		var last int64
+		for _, id := range append([]string{e.DeviceID}, e.DeviceIDs...) {
+			last = max(last, getDeviceInfo(id).LastSeen)
+		}
+		line := "ключ «" + cleanDeviceText(e.Label, 60) + "» · отчётов нет"
+		if isPasswordExpired(e) {
+			line += " · срок закончился"
+		}
+		if last > 0 {
+			line += " · был на связи " + agoText(now.Sub(time.Unix(last, 0)))
+		} else {
+			line += " · не подключался"
+		}
+		silent = append(silent, line+"\n")
+	}
+	dbMutex.Unlock()
+	sort.Strings(silent)
+	out.WriteString(strings.Join(silent, ""))
+
+	out.WriteString("\n===== Отказы сервера =====\n")
+	if data, err := os.ReadFile(rejectsFile()); err == nil && len(data) > 0 {
+		out.Write(data)
+	} else {
+		out.WriteString("нет\n")
+	}
+	out.WriteString("\n")
+	return out.String()
 }

@@ -12,6 +12,8 @@ import java.util.Locale
 /** Saves the last crash to a file, so the next launch can show it and the user can copy it. */
 object CrashLog {
     private const val FILE = "last_crash.txt"
+    /** Копия для отчёта: экран сбоя стирает свою. */
+    private const val REPORT = "last_crash_report.txt"
 
     fun install(context: Context) {
         if (isCrashProcess(context)) return
@@ -24,8 +26,10 @@ object CrashLog {
                     appendLine("Версия: ${app.packageManager.getPackageInfo(app.packageName, 0).versionName}")
                     appendLine("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
                     appendLine("Поток: ${thread.name}")
+                    appendLine("VPN: ${UptimeLog.marks.value.lastOrNull()?.state ?: Uptime.Off}")
                 }
                 File(app.filesDir, FILE).writeText(header + "\n" + trace)
+                File(app.filesDir, REPORT).writeText(header + "\n" + trace)
                 // Show the report right away, in its own process that survives this one.
                 app.startActivity(
                     android.content.Intent(app, CrashActivity::class.java)
@@ -45,6 +49,10 @@ object CrashLog {
 
     fun read(context: Context): String? =
         File(context.filesDir, FILE).takeIf { it.exists() }?.readText()?.takeIf { it.isNotBlank() }
+
+    /** Падение не раньше [since]; null — не было. */
+    fun recent(context: Context, since: Long): String? =
+        File(context.filesDir, REPORT).takeIf { it.isFile && it.lastModified() >= since }?.let { f -> runCatching { f.readText() }.getOrNull() }
 
     fun clear(context: Context) {
         File(context.filesDir, FILE).delete()

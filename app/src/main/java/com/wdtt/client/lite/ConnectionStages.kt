@@ -10,6 +10,9 @@ data class StageView(
     val total: Int,
     val title: String,
     val failed: Boolean,
+    /** Попытка не удалась, клиент продолжает. */
+    val retrying: Boolean = false,
+    val serverSilent: Boolean = false,
 )
 
 /**
@@ -29,7 +32,8 @@ object ConnectionStages {
         ConnectionStep.DONE -> "Подключено"
     }
 
-    fun view(state: ConnectionPipelineState): StageView? {
+    /** [active] — подключение ещё идёт: неудачная попытка не считается остановкой. */
+    fun view(state: ConnectionPipelineState, active: Boolean = false): StageView? {
         if (!state.visible) return null
         val steps = state.stepsToShow()
         val step = state.failed ?: state.current ?: return null
@@ -39,11 +43,16 @@ object ConnectionStages {
             // A step the list does not show (e.g. the handshake in RAW): count what is done.
             else -> steps.count { it in state.completed }.coerceAtMost(steps.size - 1)
         }
-        return StageView(index = index, total = steps.size, title = title(step), failed = state.failed != null)
+        return StageView(index = index, total = steps.size, title = title(step),
+            failed = state.failed != null && !active, retrying = state.failed != null && active,
+            serverSilent = step == ConnectionStep.DTLS || step == ConnectionStep.WORKERS)
     }
 
     /** Status line under the button. */
-    fun line(view: StageView): String = when {
+    fun line(view: StageView, whitelist: Boolean = false): String = when {
+        view.retrying && whitelist -> "Оператор включил белые списки. Попытки продолжаются."
+        view.retrying && view.serverSilent -> "Сервер пока не отвечает. Попытки продолжаются."
+        view.retrying -> "Этап «${view.title}» пока не выполнен. Попытки продолжаются."
         view.failed -> "Этап «${view.title}» не выполнен."
         view.index >= view.total -> "Подключено"
         else -> view.title

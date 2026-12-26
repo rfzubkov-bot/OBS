@@ -33,6 +33,15 @@ class ConnectionStagesTest {
         assertNull(ConnectionStages.view(ConnectionPipelineState()))
     }
 
+    @Test fun failedAttemptIsNotAStopWhileActive() {
+        val state = raw(ConnectionStep.DTLS, failed = ConnectionStep.DTLS)
+        val v = ConnectionStages.view(state, active = true)!!
+        assertTrue(!v.failed && v.retrying)
+        assertEquals("Сервер пока не отвечает. Попытки продолжаются.", ConnectionStages.line(v))
+        assertEquals("Оператор включил белые списки. Попытки продолжаются.", ConnectionStages.line(v, whitelist = true))
+        assertTrue(ConnectionStages.view(state)!!.failed)
+    }
+
     @Test fun noTechnicalWords() {
         ConnectionStep.values().forEach { s ->
             val t = ConnectionStages.title(s)

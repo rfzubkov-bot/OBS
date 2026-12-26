@@ -140,7 +140,7 @@ fun LogsSheet(onDismiss: () -> Unit) {
                 text = "Очистить",
                 variant = ArdttButtonVariant.Outlined,
                 enabled = all.isNotEmpty(),
-                onClick = { RawLog.clear() },
+                onClick = { RawLog.clear(); RawLog.add("[ЖУРНАЛ] Очищен кнопкой в приложении") },
                 modifier = Modifier.weight(1f).height(LogButtonHeight),
                 fillMaxWidth = false,
             )

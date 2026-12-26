@@ -48,4 +48,18 @@ class TabScreenshots {
     @Test fun home() = shot("home", arc = true) {
         com.wdtt.client.ui.home.HomeScreen(SettingsStore(LocalContext.current), onOpenProfiles = {})
     }
+    /** Неудачная попытка при продолжающемся подключении — не красная. */
+    @Test fun homeRetrying() {
+        val step = com.wdtt.client.ConnectionStep.DTLS
+        com.wdtt.client.TunnelManager.isConnecting.value = true
+        com.wdtt.client.TunnelManager.connectionPipeline.value = com.wdtt.client.ConnectionPipelineState(current = step, failed = step, visible = true)
+        try {
+            shot("home_retrying", arc = true) {
+                com.wdtt.client.ui.home.HomeScreen(SettingsStore(LocalContext.current), onOpenProfiles = {})
+            }
+        } finally {
+            com.wdtt.client.TunnelManager.isConnecting.value = false
+            com.wdtt.client.TunnelManager.connectionPipeline.value = com.wdtt.client.ConnectionPipelineState()
+        }
+    }
 }

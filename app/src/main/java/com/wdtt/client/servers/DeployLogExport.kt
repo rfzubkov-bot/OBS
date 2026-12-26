@@ -119,13 +119,15 @@ object DeployLogExport {
         }
     }
 
-    /** 2.2.41: отчёты пользователей со своих серверов; пустые и старые серверы файла не дают. */
+    /** 2.2.41: отчёты пользователей со своих серверов; отчётов нет — файл с причиной. */
     private suspend fun userReports(context: Context, stamp: String, hide: HideAddresses): List<Triple<String, String, String>> =
         runCatching { OwnServerStore(context).all() }.getOrDefault(emptyList())
             .filter { it.host.isNotBlank() }
-            .mapNotNull { server ->
-                val text = withTimeoutOrNull(30_000) { AdminApi.reports(server).getOrNull() }
-                if (text.isNullOrBlank()) return@mapNotNull null
+            .map { server ->
+                val text = withTimeoutOrNull(30_000) { AdminApi.reports(server) }?.fold(
+                    { it.ifBlank { "Отчётов на сервере нет." } },
+                    { "Не удалось получить отчёты: ${it.message ?: it.javaClass.simpleName}" },
+                ) ?: "Сервер не ответил за 30 с."
                 val label = hide.apply(server.name.ifBlank { server.host }).replace(Regex("[^A-Za-z0-9А-Яа-яЁё._-]+"), "_").take(40)
                 Triple("OBS-users-$label-$stamp.txt", "text/plain", hide.apply(text).replace(secretRe) { m -> m.groupValues[1] + "=***" })
             }

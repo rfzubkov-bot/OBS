@@ -51,8 +51,9 @@ object ExitReasons {
             val am = app.getSystemService(ActivityManager::class.java) ?: return
             val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val seen = prefs.getLong(KEY_SEEN, 0L)
-            val fresh = am.getHistoricalProcessExitReasons(app.packageName, 0, 8)
-                .filter { it.timestamp > seen }
+            val fresh = am.getHistoricalProcessExitReasons(app.packageName, 0, 32)
+                // Служебные процессы WebView система останавливает постоянно: это не OBS.
+                .filter { it.timestamp > seen && "sandboxed_process" !in it.processName }
                 .sortedBy { it.timestamp }
             if (fresh.isEmpty()) return
             prefs.edit().putLong(KEY_SEEN, fresh.last().timestamp).apply()
@@ -64,7 +65,12 @@ object ExitReasons {
                 val fg = info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE
                 RawLog.add(
                     "[СИСТЕМА] Android остановил OBS (${fmt.format(Date(info.timestamp))}, $proc): " +
-                        describe(info.reason, fg, info.description)
+                        describe(info.reason, fg, info.description) +
+                        when (UptimeLog.wasOn(app, info.timestamp)) {
+                            true -> " · VPN был включён"
+                            false -> " · VPN был отключён"
+                            null -> ""
+                        }
                 )
             }
         }

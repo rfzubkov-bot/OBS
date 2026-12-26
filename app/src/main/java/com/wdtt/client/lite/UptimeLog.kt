@@ -101,6 +101,22 @@ object UptimeMarks {
         return out
     }
 
+    fun window(marks: List<UptimeMark>, start: Long, end: Long, now: Long): UptimeDay {
+        val spans = marks.mapIndexedNotNull { i, m ->
+            val from = maxOf(m.time, start)
+            val to = minOf(marks.getOrNull(i + 1)?.time ?: now, end)
+            if (m.state == Uptime.Off || to <= from) null else UptimeSpan(from, to, m.state)
+        }
+        // Обрыв — это «не работает» после работы: первое подключение и короткое
+        // переподключение (смена мощности или профиля) не в счёт.
+        val drops = marks.indices.count { i ->
+            i > 0 && marks[i].state == Uptime.Down && marks[i].time in start until end &&
+                (marks.getOrNull(i + 1)?.time ?: now) - marks[i].time >= DROP_MS &&
+                marks[i - 1].state in setOf(Uptime.Works, Uptime.Lists)
+        }
+        return UptimeDay(start, end, spans, drops)
+    }
+
     /** Дни от сегодняшнего назад, не раньше первой отметки. */
     fun days(marks: List<UptimeMark>, now: Long, zone: TimeZone = TimeZone.getDefault()): List<UptimeDay> {
         val first = marks.firstOrNull()?.time ?: return emptyList()
@@ -112,19 +128,7 @@ object UptimeMarks {
         while (out.size < DAYS) {
             val start = day.timeInMillis
             val end = (day.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis
-            val spans = marks.mapIndexedNotNull { i, m ->
-                val from = maxOf(m.time, start)
-                val to = minOf(marks.getOrNull(i + 1)?.time ?: now, end)
-                if (m.state == Uptime.Off || to <= from) null else UptimeSpan(from, to, m.state)
-            }
-            // Обрыв — это «не работает» после работы: первое подключение и короткое
-            // переподключение (смена мощности или профиля) не в счёт.
-            val drops = marks.indices.count { i ->
-                i > 0 && marks[i].state == Uptime.Down && marks[i].time in start until end &&
-                    (marks.getOrNull(i + 1)?.time ?: now) - marks[i].time >= DROP_MS &&
-                    marks[i - 1].state in setOf(Uptime.Works, Uptime.Lists)
-            }
-            out += UptimeDay(start, end, spans, drops)
+            out += window(marks, start, end, now)
             if (start <= first) break
             day.add(Calendar.DAY_OF_YEAR, -1)
         }
@@ -146,6 +150,11 @@ object UptimeLog {
 
     private val state = MutableStateFlow<List<UptimeMark>>(emptyList())
     val marks: StateFlow<List<UptimeMark>> = state
+
+    /** Был ли VPN включён в [at] — по файлу прошлого запуска, до его загрузки; null — неизвестно. */
+    fun wasOn(context: Context, at: Long): Boolean? = runCatching {
+        UptimeMarks.read(File(context.filesDir, FILE).readText()).lastOrNull { it.time <= at }?.let { it.state != Uptime.Off }
+    }.getOrNull()
 
     @Synchronized
     private fun load(dir: File, now: Long) {

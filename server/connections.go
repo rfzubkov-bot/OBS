@@ -152,6 +152,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 			password = parts[2]
 		}
 		if !connectionCredentialMatches(clientConn, password) {
+			noteReject("неверный пароль", "", deviceID)
 			clientConn.Write([]byte("DENIED:wrong_password"))
 			return
 		}
@@ -166,12 +167,14 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 
 		if valid && isGenPass && entry.IsDeactivated {
 			clientConn.Write([]byte("DENIED:deactivated"))
+			noteReject("ключ отключён", entry.Label, deviceID)
 			authRejects.note("пароль деактивирован", deviceID, fmt.Sprintf("[WG] Отказ: пароль %s деактивирован, запрос от %s", maskPassword(password), deviceID))
 			dbMutex.Unlock()
 			return
 		} else if valid && isGenPass && !entry.canConnectAndBind(deviceID) {
 			// Достигнут лимит устройств или привязано к другому устройству
 			clientConn.Write([]byte("DENIED:device_mismatch"))
+			noteReject("нет места для устройства", entry.Label, deviceID)
 			authRejects.note("лимит устройств", deviceID, fmt.Sprintf("[WG] Отказ: пароль %s достиг лимита устройств (%d), запрос от %s", maskPassword(password), entry.MaxDevices, deviceID))
 			dbMutex.Unlock()
 			return
@@ -226,9 +229,11 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 		} else {
 			if isGenPass && isPasswordExpired(entry) {
 				clientConn.Write([]byte("DENIED:expired"))
+				noteReject("срок закончился", entry.Label, deviceID)
 				authRejects.note("пароль истёк", deviceID, fmt.Sprintf("[WG] Отказ: пароль %s истёк, от %s", maskPassword(password), deviceID))
 			} else {
 				clientConn.Write([]byte("DENIED:wrong_password"))
+				noteReject("неверный пароль", "", deviceID)
 				authRejects.note("неверный пароль", deviceID, fmt.Sprintf("[WG] Отказ (неверный пароль) от %s", deviceID))
 			}
 			dbMutex.Unlock()
@@ -254,6 +259,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 			password = parts[1]
 		}
 		if !connectionCredentialMatches(clientConn, password) {
+			noteReject("неверный пароль", "", deviceID)
 			clientConn.Write([]byte("DENIED:wrong_password"))
 			return
 		}
@@ -268,6 +274,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 			bound = passwordEntryHasDevice(entry, deviceID)
 		}
 		if !valid || !bound {
+			noteReject(authRejectReason(entry), labelOf(entry), deviceID)
 			dbMutex.Unlock()
 			clientConn.Write([]byte("DENIED:device_mismatch"))
 			return
