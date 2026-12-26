@@ -149,6 +149,7 @@ type Dispatcher struct {
 
 	copies     copyBudget // копии мелких пакетов (small_dup.go), под mu
 	dataCopies copyBudget // копии пакетов с данными, под mu
+	callCopies copyBudget // копии пакетов звонков, под mu
 }
 
 // SetSlow переводит поток в карантин и обратно. Возвращает true, если
@@ -398,6 +399,7 @@ func (d *Dispatcher) readLoop() {
 		d.stats.TotalBytesUp.Add(int64(n))
 
 		if d.tunFile != nil {
+			smooth.up(buf[:n], time.Now())
 			c := atomic.AddUint64(&d.tunReadCount, 1)
 			if c%200 == 0 {
 				rawDiagf("readLoop: прочитано из TUN=%d отправлено=%d дропнуто=%d",
@@ -450,6 +452,8 @@ func (d *Dispatcher) readLoop() {
 		// 2.2.49: короткий запрос или подтверждение — копия по второму потоку (small_dup.go).
 		if d.tunFile != nil && (isSmallTCP(pkt) || hasTCPData(pkt)) {
 			d.sendCopy(pkt, skip, time.Unix(0, nowNano))
+		} else if d.tunFile != nil && isUDP(pkt) {
+			d.sendCallCopy(pkt, d.callWorker(pkt, skip), skip, time.Unix(0, nowNano))
 		}
 		if d.tunFile != nil && d.pinner.send(d.workers, pkt, now, skip) {
 			atomic.AddUint64(&d.tunSentCount, 1)
@@ -597,6 +601,7 @@ func (d *Dispatcher) writeLoop() {
 				continue
 			}
 			if d.tunFile != nil {
+				smooth.down(pkt, time.Now())
 				if atomic.CompareAndSwapUint32(&d.firstPktDown, 0, 1) {
 					log.Printf("[ДИСП] [ДЕБАГ] Отправляем ПЕРВЫЙ пакет обратно в TUN (%d байт)", len(pkt))
 				}

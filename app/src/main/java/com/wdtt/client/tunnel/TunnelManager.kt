@@ -415,6 +415,9 @@ object TunnelManager {
         
         val appContext = context.applicationContext // Защита от Memory Leak
         
+        // 2.2.57: перезапуск работавшего VPN без сети не выключает его, а повторяется.
+        val keepTrying = isSwitching || restarting
+        restarting = false
         if (!isSwitching) {
             com.wdtt.client.lite.SessionSummary.begin()
             lastStopReason = null
@@ -805,7 +808,7 @@ object TunnelManager {
                         50,
                         true
                     )
-                    abortStart(isSwitching, "DNS недоступен")
+                    abortStart(keepTrying, NO_NETWORK)
                     return@launch
                 } else {
                     val dnsState = if (dnsProbe.reachable) "DNS доступен" else "DNS не ответил, интернет есть — продолжаю"
@@ -832,7 +835,7 @@ object TunnelManager {
                         throw e
                     } catch (e: Exception) {
                         val msg = e.message ?: e::class.java.simpleName
-                        if (fallBackChannel(appContext, SettingsStore.VK_AUTH_MAX, isSwitching, msg)) return@launch
+                        if (fallBackChannel(appContext, SettingsStore.VK_AUTH_MAX, keepTrying, msg)) return@launch
                         updateLog("max_auth_fail", "[MAX] Не удалось получить TURN MAX: $msg", 99, true)
                         abortStart(isSwitching, "MAX: $msg")
                         return@launch
@@ -868,7 +871,7 @@ object TunnelManager {
                     } catch (e: Exception) {
                         val msg = e.message ?: e::class.java.simpleName
                         if (switchToBackupVkAccount(appContext, msg)) return@launch
-                        if (fallBackChannel(appContext, SettingsStore.VK_AUTH_ACCOUNT, isSwitching, msg)) return@launch
+                        if (fallBackChannel(appContext, SettingsStore.VK_AUTH_ACCOUNT, keepTrying, msg)) return@launch
                         updateLog("vk_auth_fail", "Ошибка авторизации VK: $msg", 99, true)
                         failConnectionPipeline(ConnectionStep.VK)
                         abortStart(isSwitching, msg)
@@ -943,6 +946,11 @@ object TunnelManager {
         }
         }
     }
+
+    private const val NO_NETWORK = "DNS недоступен"
+
+    /** Следующий запуск — перезапуск работавшего VPN (TunnelControl.restart), а не включение. */
+    @Volatile internal var restarting = false
 
     private fun abortStart(isSwitching: Boolean, message: String) {
         // 2.2.16: причина попадает в итог сессии («[ИТОГ] … · причина не указана» в журнале 14.12).
@@ -1028,7 +1036,7 @@ object TunnelManager {
         activeWorkers.value = 0
         reconnectRetryStreak++
         // 2.2.22: попытка без DNS — сети нет, к 10 неудачам подряд не считается; повтор раз в минуту.
-        val noNetwork = reason == "DNS недоступен"
+        val noNetwork = reason == NO_NETWORK
         if (noNetwork && recoveryFailStreak > 0) recoveryFailStreak--
         val waitMs = if (noNetwork) 60_000L else when (reconnectRetryStreak) {
             1 -> 15_000L
@@ -1043,7 +1051,16 @@ object TunnelManager {
         val keepVpn = preserveVpnDuringReconnect
         reconnectRetryJob?.cancel()
         reconnectRetryJob = scope.launch {
-            delay(waitMs)
+            if (noNetwork && reconnectRetryStreak <= 2) {
+                // 2.2.57: сеть часто возвращается через секунды — минуту не выжидаем.
+                for (i in 1..6) {
+                    delay(waitMs / 6)
+                    if (currentParams == null || process != null) return@launch
+                    if (com.wdtt.client.lite.InternetCheck.direct()) break
+                }
+            } else {
+                delay(waitMs)
+            }
             if (currentParams == null || process != null) return@launch
             reconnectAll("повтор после: $reason", force = true, preserveVpn = keepVpn)
         }
@@ -2410,6 +2427,11 @@ object TunnelManager {
      * аккаунт VK → MAX по кругу) и переподключаемся. false — переходить некуда.
      */
     private suspend fun fallBackChannel(ctx: android.content.Context, failed: String, isSwitching: Boolean, reason: String): Boolean {
+        if (!com.wdtt.client.lite.InternetCheck.direct()) {
+            com.wdtt.client.lite.RawLog.add("[КАНАЛ] ${com.wdtt.client.lite.ChannelFallback.name(failed)}: интернета нет — канал не меняю")
+            abortStart(isSwitching, NO_NETWORK)
+            return true
+        }
         // 2.2.20: причина — в сохраняемый журнал (16.12 переход с MAX был виден, причина — нет).
         com.wdtt.client.lite.RawLog.add("[КАНАЛ] ${com.wdtt.client.lite.ChannelFallback.name(failed)}: войти не удалось — ${reason.take(160)}")
         val signedIn = withContext(Dispatchers.Main) { com.wdtt.client.vkauth.VkSession.hasSessionCookie() }
@@ -2434,6 +2456,21 @@ object TunnelManager {
             if (currentParams?.vkAuthMode.equals(SettingsStore.VK_AUTH_DIRECT, ignoreCase = true) && routeDirect) {
                 updateLog("vk_teams_fallback", "[КАНАЛ] VK Teams недоступен, но прямой путь работает — остаюсь на нём", 1, false)
                 return@launch
+            }
+            // 2.2.57: отказ из-за пропавшей сети — не отказ VK Teams (журнал 26.12, 08:02:
+            // смена канала без сети выключила VPN). Ждём сеть и даём клиенту подключиться.
+            if (!com.wdtt.client.lite.InternetCheck.direct()) {
+                com.wdtt.client.lite.RawLog.add("[КАНАЛ] Интернета нет — канал не меняю, жду сеть")
+                val client = process
+                var online = 0
+                while (online < 3) {
+                    delay(10_000)
+                    if (process !== client || currentParams == null || activeWorkers.value > 0) {
+                        teamsUnavailableHandled = false
+                        return@launch
+                    }
+                    if (online > 0 || com.wdtt.client.lite.InternetCheck.direct()) online++
+                }
             }
             val signedIn = withContext(Dispatchers.Main) { com.wdtt.client.vkauth.VkSession.hasSessionCookie() }
             // 2.2.15: следующий канал по кругу (аккаунт VK → MAX), временно — настройка не меняется.
@@ -3034,6 +3071,9 @@ object TunnelManager {
         // Туннель уже работал: новые потоки (пробуждение запасных) — не подключение (журнал 25.12, 02:00).
         if (sessionConnected) return
         if (step == null || step == ConnectionStep.DONE) return
+        // 2.2.57: у проверки DNS свои пределы и запасной путь; таймер обрывал её раньше ответа
+        // и выключал VPN (журнал 26.12, 21:42).
+        if (step == ConnectionStep.DNS) return
         // Много потоков поднимаются постепенно; капча / вход по аккаунту VK ждут пользователя.
         if (step == ConnectionStep.WORKERS || step == ConnectionStep.CAPTCHA) return
         if (step == ConnectionStep.VK && isAccountVkAuthActive()) return

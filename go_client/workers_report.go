@@ -174,6 +174,11 @@ func (j *workersJournal) tick(now time.Time, up, down int64, tick time.Duration)
 	if line := losses.report(now); line != "" {
 		log.Println(line)
 	}
+	if d != nil {
+		if line := smooth.report(now, atomic.LoadUint64(&d.tunDroppedCount)); line != "" {
+			log.Println(line)
+		}
+	}
 	if j.nextReport.IsZero() {
 		j.nextReport = now.Add(workersReportEvery)
 		return

@@ -18,6 +18,10 @@ const (
 	// dataDupPerSec — пакеты с данными (2.2.54): запросы, начало TLS, отправка
 	// файлов. Свой предел, чтобы его не съедали подтверждения; это до ~2 Мбит/с.
 	dataDupPerSec = 200
+	// callDupPerSec — пакеты UDP (2.2.57): голос — 50 в секунду, видеозвонок — до
+	// ~200. Повтора у звонка нет: потерянный пакет слышен как провал. Лишнюю копию
+	// отбрасывает само приложение (защита SRTP от повторов).
+	callDupPerSec = 250
 )
 
 // hasTCPData — пакет IPv4 TCP, в котором есть данные, а не только подтверждение.
@@ -75,11 +79,47 @@ func (d *Dispatcher) sendCopy(pkt []byte, skipSlow bool, now time.Time) {
 	} else if !d.copies.take(now, smallDupPerSec) {
 		return
 	}
+	putCopy(d.workers[a], pkt)
+}
+
+func putCopy(w *WorkerSlot, pkt []byte) {
 	dup := getPktBuf(len(pkt))
 	copy(dup, pkt)
 	select {
-	case d.workers[a].PrioCh <- dup:
+	case w.PrioCh <- dup:
 	default:
 		putPktBuf(dup)
 	}
+}
+
+// sendCallCopy — копия пакета звонка (UDP) по другому потоку, под d.mu. used —
+// поток, по которому ушёл оригинал.
+func (d *Dispatcher) sendCallCopy(pkt []byte, used *WorkerSlot, skipSlow bool, now time.Time) {
+	if len(d.workers) < 2 {
+		return
+	}
+	a, b := bestTwo(d.workers, skipSlow, now)
+	if a >= 0 && d.workers[a] == used {
+		a = b
+	}
+	if a < 0 || !d.callCopies.take(now, callDupPerSec) {
+		return
+	}
+	putCopy(d.workers[a], pkt)
+}
+
+// isUDP — пакет IPv4 UDP.
+func isUDP(pkt []byte) bool { return len(pkt) >= 28 && pkt[0]>>4 == 4 && pkt[9] == 17 }
+
+// callWorker — поток, по которому пойдёт пакет UDP: закреплённый или текущий.
+func (d *Dispatcher) callWorker(pkt []byte, skipSlow bool) *WorkerSlot {
+	if len(pkt) <= pinnedUDPMax {
+		if k, ok := parseUDPFlowKey(pkt); ok {
+			if f := d.pinner.flows[k]; f != nil {
+				return f.worker
+			}
+		}
+	}
+	nw := len(d.workers)
+	return d.workers[d.healthyFrom(d.rrIndex%nw, nw, skipSlow)]
 }

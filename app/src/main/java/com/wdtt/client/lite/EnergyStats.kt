@@ -33,6 +33,9 @@ import kotlin.math.roundToInt
  * уходит в журнал, а сводка по ним открывается в журнале.
  */
 object EnergyStats {
+    /** Уведомлений Android об изменении сети с прошлой записи: проверка расхода при слабом сигнале. */
+    val networkEvents = java.util.concurrent.atomic.AtomicInteger()
+
     private const val FILE = "energy_stats.csv"
     private const val INTERVAL_MS = 5 * 60_000L
     private const val MAX_LINES = 2016 // 7 суток по 5 минут
@@ -136,6 +139,7 @@ object EnergyStats {
                 " клиент ${"%.1f".format(Locale.US, s.goCpuMs * 100.0 / intervalMs)}%," +
                 " потоков ОС клиента ${s.goThreads}, переподключений ${s.reconnects})" +
                 ", ↓${mb(s.rxBytes)} ↑${mb(s.txBytes)} МБ" +
+                ", событий сети ${networkEvents.getAndSet(0)}" +
                 ", потоков ${s.workers}, ${"%.0f".format(Locale.US, temp)}°C" +
                 if (top.isEmpty()) "" else "; нити приложения: $top"
         )

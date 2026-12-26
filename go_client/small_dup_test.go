@@ -79,3 +79,26 @@ func TestSendCopyGoesToOtherWorker(t *testing.T) {
 		t.Fatal("единственный поток получил копию")
 	}
 }
+
+func TestCallCopyGoesToOtherWorker(t *testing.T) {
+	slot := func() *WorkerSlot { return &WorkerSlot{PrioCh: make(chan []byte, 4), SendCh: make(chan []byte, 4)} }
+	d := &Dispatcher{workers: []*WorkerSlot{slot(), slot(), slot()}}
+	now := time.Unix(100, 0)
+	pkt := quicTestV4(3478)
+	d.pinner.send(d.workers, pkt, now.UnixMilli(), false)
+	used := d.callWorker(pkt, false)
+	if len(used.PrioCh) != 1 {
+		t.Fatal("закреплённый поток определён неверно")
+	}
+	d.sendCallCopy(pkt, used, false, now)
+	n := 0
+	for _, w := range d.workers {
+		n += len(w.PrioCh)
+	}
+	if len(used.PrioCh) != 1 || n != 2 {
+		t.Fatal("копия звонка должна уйти в другой поток")
+	}
+	if isUDP(tcpPacket(60)) {
+		t.Fatal("TCP принят за звонок")
+	}
+}

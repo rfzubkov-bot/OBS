@@ -92,7 +92,7 @@ internal object DailyReport {
     private val numbers = Regex("""[#\d.,×\s…]+""")
 
     private val wanted = Regex(
-        """ОШИБКА|\bERR|error|failed|exception|ОБРЫВ|ТУННЕЛЬ]|ПОТЕРИ]|остановлен|не отвечает|не удал|не заверш|таймаут|timeout|СХЕМА|АВТО]|ДИАГ] Итог|\[СИСТЕМА]|\[ИТОГ]|\[СТОП]|\[ЖУРНАЛ]|\[UPDATE] (?:install|[\d.]+ installed|фоновая|VPN после)|клиент завершился|запуск клиента|включил белые списки|белые списки сняты|у оператора белые списки|белых списков нет|МАРШРУТ] (?:Через VK|Напрямую)""",
+        """ОШИБКА|\bERR|error|failed|exception|ОБРЫВ|ТУННЕЛЬ]|ПОТЕРИ]|ПЛАВНОСТЬ].*(?:дольше 3 с|без ответа): [1-9]|событий сети \d{4,}|остановлен|не отвечает|не удал|не заверш|таймаут|timeout|СХЕМА|АВТО]|ДИАГ] Итог|\[СИСТЕМА]|\[ИТОГ]|\[СТОП]|\[ЖУРНАЛ]|\[UPDATE] (?:install|[\d.]+ installed|фоновая|VPN после)|клиент завершился|запуск клиента|включил белые списки|белые списки сняты|у оператора белые списки|белых списков нет|МАРШРУТ] (?:Через VK|Напрямую)""",
         RegexOption.IGNORE_CASE,
     )
     private val url = Regex("""\b[a-zA-Z][a-zA-Z0-9+.-]*://\S+""")
@@ -147,6 +147,30 @@ internal object DailyReport {
             .filter { wanted.containsMatchIn(it) && !it.contains(Incidents.TAG) && !it.contains(Incidents.END_TAG) }
             .map(::mask).toList().let(::collapse)
 
+    private val smooth = Regex(
+        """ПЛАВНОСТЬ].*ответов (\d+), дольше 1 с: (\d+), дольше 3 с: (\d+), без ответа: (\d+).*повторы: к серверу (\d+) из (\d+), от сервера (\d+) из (\d+)""" +
+            """ \| не поместилось в очередь: к серверу (\d+), от сервера (\d+)""",
+    )
+    private val events = Regex("""событий сети (\d+)""")
+
+    /** 2.2.57: итог за сутки — и для спокойного дня, в журнал ошибок попадают только плохие минуты. */
+    fun smoothDay(log: String, now: Date): String {
+        val sum = LongArray(10)
+        var lines = 0
+        var net = 0L
+        for (line in since(log.lineSequence(), dayAgo(now))) {
+            events.find(line)?.let { net += it.groupValues[1].toLong() }
+            val m = smooth.find(line) ?: continue
+            lines++
+            for (i in sum.indices) sum[i] += m.groupValues[i + 1].toLong()
+        }
+        val head = if (lines == 0) "нет данных" else
+            "ответов ${sum[0]}, дольше 1 с: ${sum[1]}, дольше 3 с: ${sum[2]}, без ответа: ${sum[3]}" +
+                " · повторы: к серверу ${sum[4]} из ${sum[5]}, от сервера ${sum[6]} из ${sum[7]}" +
+                " · не поместилось в очередь: к серверу ${sum[8]}, от сервера ${sum[9]}"
+        return "Плавность за сутки: $head · событий сети $net"
+    }
+
     /** Сводка первой строкой: по ней сервер строит таблицу пользователей (client_reports.go). */
     fun build(summary: String, extra: String, incidents: String, errors: List<String>): String {
         val head = "$SUMMARY$summary\n" + extra.take(LIMIT / 5) +
@@ -178,6 +202,7 @@ internal object DailyReport {
         )
         val extra = buildString {
             EnergyStats.daySummary(context).trim().takeIf { it.isNotEmpty() }?.let { appendLine("Батарея: $it") }
+            appendLine(smoothDay(RawLog.fullText(), now))
             if (crash != null) appendLine("--- Падение приложения\n" + crash.lines().take(40).joinToString("\n", transform = ::mask))
         }
         return build(summary, extra, incidents, errors(RawLog.fullText(), now))

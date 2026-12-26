@@ -30,6 +30,7 @@ object TunnelControl {
     /** Строка журнала об остановке — только если туннель работал или подключался. */
     fun logStop(reason: String) {
         // 2.2.21: отключился сам пользователь — сеанс закончен (время и трафик с нуля в следующий раз).
+        TunnelManager.restarting = false
         if (com.wdtt.client.lite.SessionTracker.isUserStop(reason)) com.wdtt.client.lite.SessionTracker.end()
         else TunnelManager.noteDownReason(reason)
         if (!TunnelManager.running.value && !TunnelManager.isConnecting.value) return
@@ -73,6 +74,7 @@ object TunnelControl {
         com.wdtt.client.lite.AutoSwitch.grace()
         val appContext = context.applicationContext
         stop(appContext, "перезапуск с новыми настройками")
+        TunnelManager.restarting = true
         TunnelManager.scope.launch {
             kotlinx.coroutines.withTimeoutOrNull(10_000L) {
                 TunnelManager.running.first { !it }

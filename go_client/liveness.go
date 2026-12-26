@@ -52,6 +52,9 @@ const (
 	slowAfterSleep = 6 * time.Second
 	// slowProbeInterval — как часто проверять поток в карантине.
 	slowProbeInterval = time.Second
+	// keepaliveRetryAfter — повтор проверки без ответа; чуть меньше такта, чтобы
+	// дрожание таймера не пропускало такт.
+	keepaliveRetryAfter = 900 * time.Millisecond
 	// slowExitPongs — сколько ответов подряд нужно, чтобы вернуть поток из
 	// карантина. Один поздний ответ на старый keepalive (застрявший в TCP)
 	// ещё не значит, что поток ожил: иначе он «мигал» — вернулся и через
@@ -195,7 +198,8 @@ type livenessPlanner struct {
 	l             *sessionLiveness
 	lastTick      time.Time
 	nextKeepalive time.Time
-	wasSleeping   bool
+	lastKeepalive time.Time
+	wasSleeping  bool
 	slow          bool
 	// fastEpoch — последний увиденный запуск быстрой проверки.
 	fastEpoch int64
@@ -281,8 +285,15 @@ func (p *livenessPlanner) step(now time.Time, sleeping bool) livenessStep {
 	if st.slow {
 		interval = slowProbeInterval
 	}
+	// 2.2.57: одна потерянная проверка — ещё не молчание потока. До карантина
+	// повторяем её каждую секунду: при потере 10 % пакетов живой поток иначе
+	// уходил в карантин раз в минуту (журнал 27.12).
+	if !st.slow && p.l.pongSeen.Load() && st.unanswered > 0 && now.Sub(p.lastKeepalive) >= keepaliveRetryAfter {
+		p.nextKeepalive = now
+	}
 	if !now.Before(p.nextKeepalive) {
 		st.sendKeepalive = true
+		p.lastKeepalive = now
 		p.nextKeepalive = now.Add(interval)
 		if sleeping && !st.slow {
 			// 2.2.22: экран выключен — все потоки шлют keepalive по общему такту

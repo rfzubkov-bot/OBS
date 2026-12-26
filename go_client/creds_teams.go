@@ -257,16 +257,20 @@ func fetchTeamsCredentials(ctx context.Context, _ string, streamID int) (TurnCre
 	return TurnCredentials{}, lastErr
 }
 
-var teamsUnavailableOnce sync.Once
+// teamsAnnouncedAt — под teamsMu. 2.2.57: не один раз за запуск, а не чаще раза
+// в минуту: сообщение без сети приложение пропускает, и настоящий отказ терялся.
+var teamsAnnouncedAt time.Time
 
-// announceTeamsUnavailable один раз за запуск сообщает приложению, что через
+// announceTeamsUnavailable сообщает приложению, что через
 // VK Teams подключиться не вышло: строка VK_TEAMS_UNAVAILABLE| ловится в
 // TunnelManager (при входе в аккаунт VK приложение переходит на аккаунт).
 func announceTeamsUnavailable(err error) {
-	teamsUnavailableOnce.Do(func() {
-		log.Printf("[VK Teams] Креды не получены: %v", err)
-		fmt.Println("VK_TEAMS_UNAVAILABLE|")
-	})
+	if !teamsAnnouncedAt.IsZero() && time.Since(teamsAnnouncedAt) < time.Minute {
+		return
+	}
+	teamsAnnouncedAt = time.Now()
+	log.Printf("[VK Teams] Креды не получены: %v", err)
+	fmt.Println("VK_TEAMS_UNAVAILABLE|")
 }
 
 // teamsWait выдерживает паузы перед регистрацией и проверяет ограничения.

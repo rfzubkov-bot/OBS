@@ -307,6 +307,7 @@ class TunnelService : Service() {
 
     // ── Доверенные сети Wi‑Fi ───────────────────────────────────────────────────
     private var trustedCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var trustedOn = false
     private var trustedSettingsJob: Job? = null
     private var trustedEvalJob: Job? = null
     private var startGateJob: Job? = null
@@ -366,7 +367,7 @@ class TunnelService : Service() {
 
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                     // Сила сигнала меняется часто: уже назначенную проверку не откладываем.
-                    if (TunnelManager.trustedPause.value != null || trustedEvalJob?.isActive == true) return
+                    if (!trustedOn || TunnelManager.trustedPause.value != null || trustedEvalJob?.isActive == true) return
                     scheduleTrustedEval(com.wdtt.client.lite.TrustedWifi.ENTER_DELAY_MS)
                 }
             }
@@ -382,7 +383,7 @@ class TunnelService : Service() {
             trustedSettingsJob = TunnelManager.scope.launch {
                 kotlinx.coroutines.flow.combine(lite.trustedWifi, lite.trustedSsids) { on, list -> on to list }
                     .distinctUntilChanged()
-                    .collect { scheduleTrustedEval(0L) }
+                    .collect { (on, _) -> trustedOn = on; scheduleTrustedEval(0L) }
             }
         }
     }
@@ -582,6 +583,8 @@ class TunnelService : Service() {
         return "dtls=$dtls,direct=$directPort,raw=$rawPort"
     }
 
+    private var lastCapsCheckMs = 0L
+
     private fun setupNetworkCallback() {
         connectivityManager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
         activeNetworks.clear()
@@ -650,8 +653,15 @@ class TunnelService : Service() {
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
                 super.onCapabilitiesChanged(network, networkCapabilities)
                 if (network !in activeNetworks) return
+                com.wdtt.client.lite.EnergyStats.networkEvents.incrementAndGet()
                 val prev = networkFingerprints[network]
-                val next = rememberNetworkFingerprint(network)
+                val next = networkCapabilityFingerprint(networkCapabilities)
+                networkFingerprints[network] = next
+                // 2.2.57: сила сигнала меняется по многу раз в секунду, и каждое такое
+                // событие будило телефон. Без смены сети — не чаще раза в 30 с.
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (prev == next && now - lastCapsCheckMs < 30_000L) return
+                lastCapsCheckMs = now
                 checkWifiStopOnTransition()
                 if (prev != null && prev != next) {
                     noteUnderlyingNetworkChange()
