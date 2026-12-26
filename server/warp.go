@@ -319,6 +319,9 @@ func warpNAT(add bool) {
 				exec.Command("iptables", "-I", "FORWARD", dir, warpIfaceName, "-m", "comment", "--comment", iptComment, "-j", "ACCEPT").Run()
 			}
 		}
+		if add && activeSplit.Load() != nil {
+			rejectQUIC() // остаётся выше ACCEPT для WARP
+		}
 	}
 }
 

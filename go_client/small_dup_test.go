@@ -34,12 +34,30 @@ func TestCopyBudget(t *testing.T) {
 	var b copyBudget
 	now := time.Unix(1000, 0)
 	for i := 0; i < smallDupPerSec; i++ {
-		if !b.take(now) {
+		if !b.take(now, smallDupPerSec) {
 			t.Fatal("рано кончился", i)
 		}
 	}
-	if b.take(now) || !b.take(now.Add(time.Second)) {
+	if b.take(now, smallDupPerSec) || !b.take(now.Add(time.Second), smallDupPerSec) {
 		t.Fatal("предел в секунду не работает")
+	}
+}
+
+func TestDataCopiesSurviveAckFlood(t *testing.T) {
+	ack, data := tcpPacket(40), tcpPacket(1280)
+	ack[32], data[32] = 5<<4, 5<<4
+	if hasTCPData(ack) || !hasTCPData(data) || hasTCPData([]byte{0x45}) {
+		t.Fatal("данные и подтверждение перепутаны")
+	}
+	slot := func() *WorkerSlot { return &WorkerSlot{PrioCh: make(chan []byte, 1000), SendCh: make(chan []byte, 1)} }
+	d := &Dispatcher{workers: []*WorkerSlot{slot(), slot()}}
+	now := time.Unix(1000, 0)
+	for i := 0; i < 3*smallDupPerSec; i++ {
+		d.sendCopy(ack, false, now)
+	}
+	d.sendCopy(data, false, now)
+	if n := len(d.workers[0].PrioCh) + len(d.workers[1].PrioCh); n != smallDupPerSec+1 {
+		t.Fatal("подтверждения съели копию запроса, копий:", n)
 	}
 }
 

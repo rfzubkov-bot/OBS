@@ -5,7 +5,8 @@ package main
 // прокси, а прокси сам соединяется с сайтом. Тогда отрезок сервер → телефон
 // отправляет сервер с BBR и терпимостью к перемешиванию пакетов, а не сайт
 // (обычно CUBIC), который принимает потери и перемешивание в потоках VK за
-// перегрузку и резко тормозит. UDP не трогаем.
+// перегрузку и резко тормозит. QUIC (UDP 443) сервер отклоняет (2.2.54): он идёт
+// мимо прокси, а приложения после отказа переходят на TCP. Прочий UDP не трогаем.
 //
 // Выключить: файл <config-dir>/tcp_split_off или флаг -tcp-split=false.
 // Клиенты с WARP соединяются с сайтами через WARP, как и раньше (адрес WARP
@@ -137,8 +138,8 @@ func stopTCPSplit() {
 func tcpSplitRules(add bool, port int) error {
 	comment := iptComment + "_TCPSPLIT"
 	if !add {
-		// Удаляем все наши правила (mangle PREROUTING и filter INPUT) по комментарию.
-		for _, tc := range [][2]string{{"mangle", "PREROUTING"}, {"filter", "INPUT"}} {
+		// Удаляем все наши правила (mangle PREROUTING, filter INPUT и FORWARD) по комментарию.
+		for _, tc := range [][2]string{{"mangle", "PREROUTING"}, {"filter", "INPUT"}, {"filter", "FORWARD"}} {
 			out, _ := exec.Command("iptables", "-t", tc[0], "-S", tc[1]).Output()
 			for _, line := range strings.Split(string(out), "\n") {
 				if !strings.Contains(line, comment) || !strings.HasPrefix(line, "-A ") {
@@ -176,7 +177,27 @@ func tcpSplitRules(add bool, port int) error {
 			return fmt.Errorf("iptables TPROXY (%s): %v %s", iface, err, strings.TrimSpace(string(out)))
 		}
 	}
+	rejectQUIC()
 	return nil
+}
+
+func quicRejectArgs(iface string) []string {
+	return []string{"FORWARD", "-i", iface, "-p", "udp", "--dport", "443",
+		"-m", "comment", "--comment", iptComment + "_TCPSPLIT",
+		"-j", "REJECT", "--reject-with", "icmp-port-unreachable"}
+}
+
+// rejectQUIC ставит отказ QUIC первым в FORWARD; повторный вызов поднимает его
+// обратно наверх (WARP вставляет свои ACCEPT в начало). Не вышло — QUIC идёт как раньше.
+func rejectQUIC() {
+	for _, iface := range []string{wgIfaceName, rawIfaceName} {
+		args := quicRejectArgs(iface)
+		for exec.Command("iptables", append([]string{"-D"}, args...)...).Run() == nil {
+		}
+		if out, err := exec.Command("iptables", append([]string{"-I"}, args...)...).CombinedOutput(); err != nil {
+			log.Printf("[TCP] QUIC не отклоняется (%s): %v %s", iface, err, strings.TrimSpace(string(out)))
+		}
+	}
 }
 
 // splitArgs разбивает строку iptables -S, учитывая кавычки в комментарии.
@@ -212,6 +233,9 @@ func tcpSplitSysctl() {
 		"net.ipv4.tcp_fastopen=3",
 		"net.ipv4.tcp_sack=1",
 		"net.ipv4.tcp_dsack=1",
+		// Отказ QUIC — это ICMP: по умолчанию один в секунду на телефон, остальные
+		// соединения ждали бы таймаута вместо перехода на TCP.
+		"net.ipv4.icmp_ratelimit=50",
 	} {
 		runCmdSilent("sysctl", "-w", kv)
 	}

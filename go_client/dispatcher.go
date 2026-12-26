@@ -105,7 +105,7 @@ type Dispatcher struct {
 	tunFile       *os.File // не nil в -mode rawtun: сырые IP-пакеты вместо локального WG-loopback
 	ready         chan struct{}
 	clientAddr    atomic.Pointer[net.Addr]
-	pinner        flowPinner // мелкие UDP-потоки → один воркер (только rawtun), см. flow_pin.go
+	pinner        flowPinner  // мелкие UDP-потоки → один воркер (только rawtun), см. flow_pin.go
 	quic          quicBlocker // 2.2.7: QUIC → TCP в rawtun, см. quic_block.go
 	mu            sync.Mutex
 	workers       []*WorkerSlot // потоки текущего маршрута (см. rebuildLocked)
@@ -147,7 +147,8 @@ type Dispatcher struct {
 	paceLogAt int64
 	paceCuts  int
 
-	copies copyBudget // копии мелких пакетов (small_dup.go), под mu
+	copies     copyBudget // копии мелких пакетов (small_dup.go), под mu
+	dataCopies copyBudget // копии пакетов с данными, под mu
 }
 
 // SetSlow переводит поток в карантин и обратно. Возвращает true, если
@@ -447,7 +448,7 @@ func (d *Dispatcher) readLoop() {
 			continue
 		}
 		// 2.2.49: короткий запрос или подтверждение — копия по второму потоку (small_dup.go).
-		if d.tunFile != nil && isSmallTCP(pkt) {
+		if d.tunFile != nil && (isSmallTCP(pkt) || hasTCPData(pkt)) {
 			d.sendCopy(pkt, skip, time.Unix(0, nowNano))
 		}
 		if d.tunFile != nil && d.pinner.send(d.workers, pkt, now, skip) {
