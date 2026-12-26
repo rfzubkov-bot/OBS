@@ -3,7 +3,6 @@ module wg-turn-client
 go 1.26.0
 
 require (
-	github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20261221
 	github.com/florianl/go-nflog/v2 v2.3.0
 	github.com/pion/dtls/v3 v3.1.5
 	github.com/pion/transport/v4 v4.0.2
@@ -18,6 +17,7 @@ require (
 
 require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
+	github.com/google/btree v1.1.3 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect

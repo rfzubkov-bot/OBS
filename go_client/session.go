@@ -229,12 +229,7 @@ func RunSession(
 	if tp.Direct {
 		// 2.2.9: прямой маршрут — обычный UDP-сокет прямо к серверу, без VK.
 		turnAddr = "напрямую"
-		if directViaAWG.Load() {
-			relay, err = dialAWG(peer)
-			turnAddr = "напрямую через AmneziaWG"
-		} else {
-			relay, err = listenDirectUDP(peer)
-		}
+		relay, err = listenDirectUDP(peer)
 		if err != nil {
 			return false, err
 		}

@@ -31,7 +31,6 @@ func main() {
 	adminTokenFile := flag.String("admin-token-file", "", "файл токена admin API")
 	adminCert := flag.String("admin-cert", "", "TLS сертификат admin API")
 	adminKey := flag.String("admin-key", "", "TLS ключ admin API")
-	awgPort := flag.Int("awg-port", awgDefaultPort, "UDP порт AmneziaWG — запасного прямого пути raw-клиентов; 0 — выключен")
 	wgPort := flag.Int("wg-port", defaultInternalWGPort, "WireGuard UDP порт")
 	configDir := flag.String("config-dir", "/etc/wdtt", "директория конфигурации")
 	mainPass := flag.String("password", "", "пароль владельца")
@@ -48,7 +47,6 @@ func main() {
 	}
 	flag.Parse()
 	applyInstance(*instance)
-	*awgPort = awgPortFor(*awgPort)
 	dns = *dnsFlag
 	mainPasswordValue, err := loadOptionalSecret(*mainPass, *mainPassFile)
 	if err != nil {
@@ -287,15 +285,7 @@ func main() {
 			log.Fatalf("[RAW] %v", err)
 		}
 		context.AfterFunc(ctx, func() { rawWrapListener.Close() })
-		if *awgPort > 0 {
-			if srv, err := startAWG(*configDir, *awgPort, rawAddr.Port); err != nil {
-				log.Printf("[AWG] не запущен: %v", err)
-			} else {
-				awgSrv = srv
-				context.AfterFunc(ctx, srv.dev.Close)
-				log.Printf("   AmneziaWG (запасной прямой путь): UDP %d", *awgPort)
-			}
-		}
+		closeOldAWGPort(rawAddr.Port)
 		log.Printf("   RAW (без WireGuard, без DTLS): %s", *listenRaw)
 
 		go func() {
