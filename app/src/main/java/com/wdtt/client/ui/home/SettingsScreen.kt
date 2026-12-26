@@ -326,7 +326,7 @@ fun SettingsScreen() {
                         if (onBoot) "Приложение подключится к активному профилю после включения устройства."
                         else "Приложение не будет подключаться автоматически."
                     )
-                    val obsRaw by lite.obsRaw.collectAsStateWithLifecycle(false)
+                    val obsRaw by lite.obsRaw.collectAsStateWithLifecycle(true)
                     val isRunning by com.wdtt.client.TunnelManager.running.collectAsStateWithLifecycle()
                     SwitchLine("Режим RAW", obsRaw) { on ->
                         scope.launch {
@@ -335,7 +335,7 @@ fun SettingsScreen() {
                         }
                     }
                     FoldedHint(
-                        if (obsRaw) "Ключи OBS подключаются в режиме RAW: пакеты идут без WireGuard, меньше нагрузка на телефон. WARP в этом режиме не работает."
+                        if (obsRaw) "Ключи OBS подключаются в режиме RAW: пакеты идут без WireGuard, меньше нагрузка на телефон."
                         else "Ключи OBS подключаются через WireGuard. Включите RAW, если соединение медленное или часто рвётся. При переключении VPN переподключится сам."
                     )
                     val sleepMode by lite.sleepMode.collectAsStateWithLifecycle(com.wdtt.client.lite.SleepMode.BALANCED)

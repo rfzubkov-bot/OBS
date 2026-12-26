@@ -13,6 +13,9 @@ import (
 var (
 	rawModeActive  atomic.Bool
 	rawTunAttached atomic.Bool
+	// rawConfUnanswered: поток поднялся, запрос настроек ушёл rawConfTries раз,
+	// а сервер молчит. Без этого 50 с без настроек — просто нет связи.
+	rawConfUnanswered atomic.Bool
 )
 
 // rawNoConfigAfter: no RAW config by then — the server most likely has no RAW
@@ -32,13 +35,24 @@ const rawFreezeGap = 3 * time.Second
 func watchRawConfig(ctx context.Context) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
-	if !waitAwake(ctx, tick.C, rawNoConfigAfter, rawFreezeGap, time.Now) {
-		return
-	}
-	if rawTunAttached.Load() {
+	if !serverHasNoRaw(ctx, tick.C, time.Now) {
 		return
 	}
 	log.Printf("%s за %d с — RAW на сервере, похоже, не включён или порт закрыт", rawNoConfigMarker, int(rawNoConfigAfter.Seconds()))
+}
+
+// serverHasNoRaw ждёт rawNoConfigAfter, а потом — пока сервер не оставит запрос
+// настроек без ответа. false — настройки пришли или ctx отменён.
+func serverHasNoRaw(ctx context.Context, tick <-chan time.Time, now func() time.Time) bool {
+	for need := rawNoConfigAfter; waitAwake(ctx, tick, need, rawFreezeGap, now); need = time.Second {
+		if rawTunAttached.Load() {
+			return false
+		}
+		if rawConfUnanswered.Load() {
+			return true
+		}
+	}
+	return false
 }
 
 // reportedActive: in RAW mode streams do not count until the VPN interface is up.

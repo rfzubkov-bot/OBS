@@ -71,7 +71,7 @@ class LiteSettings(context: Context) {
     suspend fun saveAdminMode(on: Boolean) = store.edit { it[ADMIN_MODE] = on }
 
     /** OBS keys connect over RAW (IP packets without WireGuard) instead of WireGuard. */
-    val obsRaw: Flow<Boolean> = store.data.map { it[OBS_RAW] ?: false }
+    val obsRaw: Flow<Boolean> = store.data.map { it[OBS_RAW] ?: true }
     suspend fun saveObsRaw(on: Boolean) = store.edit { it[OBS_RAW] = on }
 
     /** «Отложить» on the update banner: version and the time it stays hidden until. */

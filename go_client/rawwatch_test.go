@@ -47,6 +47,32 @@ func TestWaitAwakeSkipsFreeze(t *testing.T) {
 	t.Fatal("never finished")
 }
 
+// Без связи (запрос настроек не ушёл) профиль не считается «без RAW».
+func TestNoRawOnlyWhenServerIsSilent(t *testing.T) {
+	tick := make(chan time.Time)
+	close(tick)
+	run := func(unanswered bool) bool {
+		rawConfUnanswered.Store(unanswered)
+		defer rawConfUnanswered.Store(false)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		cur, n := time.Unix(0, 0), 0
+		return serverHasNoRaw(ctx, tick, func() time.Time {
+			if n++; n > 300 {
+				cancel()
+			}
+			cur = cur.Add(time.Second)
+			return cur
+		})
+	}
+	if run(false) {
+		t.Fatal("нет связи принята за сервер без RAW")
+	}
+	if !run(true) {
+		t.Fatal("молчащий сервер не распознан")
+	}
+}
+
 func TestWaitAwakeCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
