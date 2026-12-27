@@ -89,4 +89,17 @@ class DailyReportTest {
         assertEquals(3 * 60_000L, DailyReportWorker.waitMs(now = 100 * 60_000L, sent = 0))
         assertEquals(25 * 60_000L, DailyReportWorker.waitMs(now = 100 * 60_000L, sent = 95 * 60_000L))
     }
+
+    @Test
+    fun memoryForTheDay() {
+        val now = java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.US).parse("2026/12/24 12:00")!!
+        val log = "2026/12/24 10:00:00.0 [ЭНЕРГИЯ] a; память: приложение 100 МБ (Java 20, native 30), клиент 40 МБ; нити\n" +
+            "2026/12/24 10:05:00.0 [ЭНЕРГИЯ] b; память: приложение 200 МБ (Java 90, native 60), клиент 20 МБ"
+        assertEquals(
+            "Память за сутки: приложение 150 МБ, пик 200 (Java 90, native 60) · клиент 30 МБ, пик 40",
+            DailyReport.memoryDay(log, now),
+        )
+        assertEquals("Память за сутки: нет данных", DailyReport.memoryDay("", now))
+        assertEquals(2048L, EnergyStats.rssKb("Name:\tx\nVmRSS:\t    2048 kB\n"))
+    }
 }

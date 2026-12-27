@@ -141,6 +141,7 @@ object EnergyStats {
                 ", ↓${mb(s.rxBytes)} ↑${mb(s.txBytes)} МБ" +
                 ", событий сети ${networkEvents.getAndSet(0)}" +
                 ", потоков ${s.workers}, ${"%.0f".format(Locale.US, temp)}°C" +
+                memory() +
                 if (top.isEmpty()) "" else "; нити приложения: $top"
         )
         AppUpdate.whileConnected(context, s.rxBytes + s.txBytes)
@@ -312,6 +313,22 @@ object EnergyStats {
     }
 
     /** Расход за последние сутки — для отчёта; пусто, если данных нет. */
+    /** Память приложения (с разбивкой) и клиента: Huawei закрывает OBS при её нехватке (план п. 44). */
+    private fun memory(): String = runCatching {
+        val info = android.os.Debug.MemoryInfo().also { android.os.Debug.getMemoryInfo(it) }
+        fun part(name: String) = (info.getMemoryStat("summary.$name")?.toLongOrNull() ?: 0L) / 1024
+        val client = File("/proc").listFiles().orEmpty()
+            .filter { it.name.toIntOrNull() != null }
+            .filter { dir -> runCatching { File(dir, "cmdline").readText() }.getOrDefault("").contains("libclient.so") }
+            .sumOf { dir -> rssKb(runCatching { File(dir, "status").readText() }.getOrDefault("")) } / 1024
+        "; память: приложение ${info.totalPss / 1024} МБ (Java ${part("java-heap")}, native ${part("native-heap")}, " +
+            "код ${part("code")}, графика ${part("graphics")}, прочее ${part("private-other") + part("system")}), клиент $client МБ"
+    }.getOrDefault("")
+
+    /** VmRSS из /proc/<pid>/status, КБ. */
+    internal fun rssKb(status: String): Long =
+        Regex("""VmRSS:\s*(\d+)""").find(status)?.groupValues?.get(1)?.toLong() ?: 0L
+
     fun daySummary(context: Context): String {
         val dayAgo = System.currentTimeMillis() - 24 * 60 * 60_000L
         return block("За сутки", samples(context).filter { it.timeMs >= dayAgo })

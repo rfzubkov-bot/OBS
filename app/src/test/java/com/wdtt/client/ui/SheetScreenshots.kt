@@ -266,4 +266,10 @@ class SheetScreenshots {
             listOf(profile.copy(name = "Нидерланды"), profile.copy(id = "p2", name = "57")), "p1", {}, {}, {},
         )
     }
+
+    @Test fun addProfile() = sheet("sheet_add") {
+        com.wdtt.client.ui.profiles.AddProfileSheet(true, {}, {}, {}, {}, {}, {}, {})
+    }
+
+    @Test fun warpDialog() = sheet("sheet_warp") { com.wdtt.client.ui.profiles.WarpDialog(false, {}, {}) }
 }

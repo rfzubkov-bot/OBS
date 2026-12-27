@@ -29,8 +29,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material.icons.outlined.QrCodeScanner
@@ -133,6 +135,13 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
         if (uri != null) scope.launch { offer(ProfileImport.readUri(context, uri), "Файл не содержит профиля.") }
     }
 
+    val qrPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            offer(com.wdtt.client.lite.QrImage.read(context, uri), "На изображении нет QR-кода с профилем.")
+        }
+    }
+    var warpOpen by remember { mutableStateOf(false) }
+
     // Response time of every profile (the header button); sorting by it saves the order.
     val pings = remember { androidx.compose.runtime.mutableStateMapOf<String, Long>() }
     var pinging by remember { mutableStateOf(false) }
@@ -164,8 +173,10 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
                     if (!pinging) scope.launch {
                         pinging = true
                         pings.clear()
-                        profiles.forEach { pings[it.id] = PING_MEASURING }
-                        com.wdtt.client.lite.ProfilePing.measureAll(profiles) { id, ms -> pings[id] = ms ?: PING_FAILED }
+                        // WARP отвечает только своему клиенту: измерить его снаружи нельзя.
+                        val servers = profiles.filter { !it.isWarp }
+                        servers.forEach { pings[it.id] = PING_MEASURING }
+                        com.wdtt.client.lite.ProfilePing.measureAll(servers) { id, ms -> pings[id] = ms ?: PING_FAILED }
                         pinging = false
                     }
                 },
@@ -291,23 +302,32 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
     }
 
     if (addOpen) {
-        ArdttBottomSheet(onDismissRequest = { addOpen = false }, modifier = Modifier.padding(horizontal = 20.dp)) {
-            Text("Добавить профиль", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-            AddOption(Icons.Outlined.QrCodeScanner, "Сканировать QR-код") {
-                addOpen = false
-                scanQr(context) { offer(it, "QR-код не содержит профиля.") }
-            }
-            AddOption(Icons.Outlined.ContentPaste, "Вставить из буфера обмена") {
-                addOpen = false
-                offer(readClipboard(context), "В буфере обмена нет профиля.")
-            }
-            AddOption(Icons.Outlined.FolderOpen, "Открыть файл") {
-                addOpen = false
-                filePicker.launch(arrayOf("*/*"))
-            }
-            AddOption(Icons.Outlined.Link, "Добавить подписку по ссылке") {
-                addOpen = false
-                subscriptionInput = ""
+        AddProfileSheet(
+            showWarp = profiles.none { it.isWarp },
+            onDismiss = { addOpen = false },
+            onScan = { scanQr(context) { offer(it, "QR-код не содержит профиля.") } },
+            onGallery = { qrPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onPaste = { offer(readClipboard(context), "В буфере обмена нет профиля.") },
+            onFile = { filePicker.launch(arrayOf("*/*")) },
+            onSubscription = { subscriptionInput = "" },
+            onWarp = { warpOpen = true },
+        )
+    }
+
+    if (warpOpen) {
+        var busy by remember { mutableStateOf(false) }
+        WarpDialog(busy, onDismiss = { warpOpen = false }) {
+            busy = true
+            scope.launch {
+                com.wdtt.client.lite.WarpRegistration.register().onSuccess {
+                    store.saveProfile(it)
+                    ensureActive(context, settingsStore, store)
+                    Toast.makeText(context, "Профиль WARP добавлен.", Toast.LENGTH_SHORT).show()
+                }.onFailure {
+                    Toast.makeText(context, "Регистрация не выполнена: Cloudflare не отвечает.", Toast.LENGTH_LONG).show()
+                }
+                busy = false
+                warpOpen = false
             }
         }
     }
@@ -434,6 +454,8 @@ private fun scanQr(context: Context, onText: (String?) -> Unit) {
     }
 }
 
+internal const val WARP_ABOUT = "Подключение через Cloudflare, без сервера и ключа OBS.\nПри белых списках может не работать."
+
 private const val PING_MEASURING = 0L
 private const val PING_FAILED = -1L
 
@@ -474,7 +496,7 @@ private fun ProfileRow(profile: ConnectionProfile, active: Boolean, ping: Long, 
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(
-                if (profile.isProxy) "${com.wdtt.client.lite.ProxyLinks.info(profile.password)?.title ?: "Прокси"} · ${PeerAddress.host(profile.peer)}"
+                if (profile.isWarp) "Cloudflare" else if (profile.isProxy) "${com.wdtt.client.lite.ProxyLinks.info(profile.password)?.title ?: "Прокси"} · ${PeerAddress.host(profile.peer)}"
                 else PeerAddress.host(profile.peer),
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -493,6 +515,43 @@ private fun ProfileRow(profile: ConnectionProfile, active: Boolean, ping: Long, 
                 else -> Text("$measured мс", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = PingColors.of(measured) ?: scheme.onSurfaceVariant)
             }
         }
+    }
+}
+
+@Composable
+internal fun AddProfileSheet(
+    showWarp: Boolean,
+    onDismiss: () -> Unit,
+    onScan: () -> Unit,
+    onGallery: () -> Unit,
+    onPaste: () -> Unit,
+    onFile: () -> Unit,
+    onSubscription: () -> Unit,
+    onWarp: () -> Unit,
+) {
+    ArdttBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.padding(horizontal = 20.dp)) {
+        Text("Добавить профиль", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+        AddOption(Icons.Outlined.QrCodeScanner, "Сканировать QR-код") { onDismiss(); onScan() }
+        AddOption(Icons.Outlined.Image, "Выбрать QR-код из галереи") { onDismiss(); onGallery() }
+        AddOption(Icons.Outlined.ContentPaste, "Вставить из буфера обмена") { onDismiss(); onPaste() }
+        AddOption(Icons.Outlined.FolderOpen, "Открыть файл") { onDismiss(); onFile() }
+        AddOption(Icons.Outlined.Link, "Добавить подписку по ссылке") { onDismiss(); onSubscription() }
+        if (showWarp) AddOption(Icons.Outlined.Cloud, "Зарегистрировать WARP") { onDismiss(); onWarp() }
+    }
+}
+
+@Composable
+internal fun WarpDialog(busy: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    ArdttDialog(
+        title = "Регистрация WARP",
+        onDismissRequest = { if (!busy) onDismiss() },
+        confirmAction = ArdttDialogAction(if (busy) "Регистрация…" else "Зарегистрировать", enabled = !busy, onClick = onConfirm),
+        dismissAction = ArdttDialogAction("Отмена", enabled = !busy, onClick = onDismiss),
+    ) {
+        Text(
+            "$WARP_ABOUT\nРегистрация означает согласие с условиями Cloudflare.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 

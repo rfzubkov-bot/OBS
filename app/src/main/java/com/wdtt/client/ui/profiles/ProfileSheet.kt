@@ -99,7 +99,13 @@ fun ProfileSheet(
             }
         }
 
-        if (profile.isProxy) {
+        if (profile.isWarp) Block("Подключение") {
+            Text("Cloudflare WARP", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            Text(
+                WARP_ABOUT,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (profile.isProxy) {
             val info = remember(profile.password) { com.wdtt.client.lite.ProxyLinks.info(profile.password) }
             Block("Ключ") {
                 Text(

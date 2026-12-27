@@ -11,7 +11,7 @@ import java.util.UUID
  * config from the whole link, which is kept as the profile's (encrypted) password.
  */
 object ProxyLinks {
-    val SCHEMES = listOf("vless", "vmess", "trojan", "ss")
+    val SCHEMES = listOf("vless", "vmess", "trojan", "ss", "warp")
 
     data class Info(val protocol: String, val host: String, val port: Int, val name: String) {
         val title: String get() = when (protocol) {
@@ -19,6 +19,7 @@ object ProxyLinks {
             "vmess" -> "VMess"
             "trojan" -> "Trojan"
             "ss" -> "Shadowsocks"
+            "warp" -> "WARP"
             else -> protocol.uppercase()
         }
     }
@@ -34,7 +35,7 @@ object ProxyLinks {
         when (t.substringBefore("://").lowercase()) {
             "vmess" -> vmessInfo(t)
             "ss" -> ssInfo(t)
-            "vless", "trojan" -> {
+            "vless", "trojan", "warp" -> {
                 val u = URI(t.substringBefore('#').replace(" ", "%20"))
                 val host = u.host?.trim('[', ']') ?: return null
                 if (u.port <= 0) return null

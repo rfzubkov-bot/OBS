@@ -299,9 +299,10 @@ object AutoSwitch {
 
     /** The profile after the active one in the user's order (wraps around); id and name. */
     private suspend fun nextProfile(context: Context): Pair<String, String>? {
-        val all = ProfilesStore(context).profiles.first()
-        if (all.size < 2) return null
         val current = SettingsStore(context).currentProfileId.first()
+        // На WARP переходят только вручную (решение 28.12).
+        val all = ProfilesStore(context).profiles.first().filter { !it.isWarp || it.id == current }
+        if (all.size < 2) return null
         val i = all.indexOfFirst { it.id == current }
         val next = all[(i + 1).mod(all.size)]
         return next.id to next.name.ifBlank { "Профиль" }

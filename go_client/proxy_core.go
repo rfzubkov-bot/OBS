@@ -74,6 +74,17 @@ func freeLocalPort() (int, error) {
 	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
+// printRawConfigBox: the app builds the VPN interface from this box.
+func printRawConfigBox(ip, dns string, mtu int) {
+	var box strings.Builder
+	box.WriteString("\n╔══════════════ RAW Конфиг ══════════════╗\n")
+	fmt.Fprintf(&box, "║ %-40s ║\n", "IP = "+ip)
+	fmt.Fprintf(&box, "║ %-40s ║\n", "DNS = "+dns)
+	fmt.Fprintf(&box, "║ %-40s ║\n", "MTU = "+strconv.Itoa(mtu))
+	box.WriteString("╚══════════════════════════════════════╝\n")
+	os.Stdout.WriteString(box.String())
+}
+
 // runProxyMode blocks until ctx is done (STOP from the app).
 func runProxyMode(ctx context.Context, link, tunFdSock string, bridgeSocks ...string) {
 	bridge := ""
@@ -153,13 +164,7 @@ func runProxyMode(ctx context.Context, link, tunFdSock string, bridgeSocks ...st
 	}
 
 	// The app builds the VPN interface from this box (same as RAW mode).
-	var box strings.Builder
-	box.WriteString("\n╔══════════════ RAW Конфиг ══════════════╗\n")
-	fmt.Fprintf(&box, "║ %-40s ║\n", "IP = "+proxyTunIP)
-	fmt.Fprintf(&box, "║ %-40s ║\n", "DNS = "+proxyTunDNS)
-	fmt.Fprintf(&box, "║ %-40s ║\n", "MTU = "+strconv.Itoa(proxyTunMTU))
-	box.WriteString("╚══════════════════════════════════════╝\n")
-	os.Stdout.WriteString(box.String())
+	printRawConfigBox(proxyTunIP, proxyTunDNS, proxyTunMTU)
 
 	if tunFdSock == "" {
 		log.Println("[PROXY] Ошибка: -tun-fd-sock не указан")

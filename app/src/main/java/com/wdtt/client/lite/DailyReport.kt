@@ -171,6 +171,18 @@ internal object DailyReport {
         return "Плавность за сутки: $head · событий сети $net"
     }
 
+    private val memory = Regex("""память: приложение (\d+) МБ \(([^)]*)\), клиент (\d+) МБ""")
+
+    /** 2.2.60: память за сутки — среднее и пик, разбивка в момент пика приложения. */
+    fun memoryDay(log: String, now: Date): String {
+        val all = since(log.lineSequence(), dayAgo(now)).mapNotNull { memory.find(it)?.groupValues }.toList()
+        val peak = all.maxByOrNull { it[1].toInt() } ?: return "Память за сутки: нет данных"
+        val app = all.map { it[1].toInt() }
+        val client = all.map { it[3].toInt() }
+        return "Память за сутки: приложение ${app.sum() / app.size} МБ, пик ${peak[1]} (${peak[2]}) · " +
+            "клиент ${client.sum() / client.size} МБ, пик ${client.max()}"
+    }
+
     /** Сводка первой строкой: по ней сервер строит таблицу пользователей (client_reports.go). */
     fun build(summary: String, extra: String, incidents: String, errors: List<String>): String {
         val head = "$SUMMARY$summary\n" + extra.take(LIMIT / 5) +
@@ -203,6 +215,7 @@ internal object DailyReport {
         val extra = buildString {
             EnergyStats.daySummary(context).trim().takeIf { it.isNotEmpty() }?.let { appendLine("Батарея: $it") }
             appendLine(smoothDay(RawLog.fullText(), now))
+            appendLine(memoryDay(RawLog.fullText(), now))
             if (crash != null) appendLine("--- Падение приложения\n" + crash.lines().take(40).joinToString("\n", transform = ::mask))
         }
         return build(summary, extra, incidents, errors(RawLog.fullText(), now))

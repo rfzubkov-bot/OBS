@@ -38,6 +38,8 @@ data class ConnectionProfile(
     val isObs: Boolean get() = kind == KIND_OBS
     /** vless:// vmess:// trojan:// ss:// key; [password] holds the whole link. */
     val isProxy: Boolean get() = kind == KIND_PROXY
+    /** Cloudflare WARP: без сервера и ключа OBS. */
+    val isWarp: Boolean get() = isProxy && password.startsWith("warp://")
 
     companion object {
         const val KIND_RAW = "raw"

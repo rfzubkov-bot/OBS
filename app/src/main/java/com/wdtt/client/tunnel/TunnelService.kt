@@ -1,5 +1,6 @@
 package com.wdtt.client
 
+import com.wdtt.client.tunnel.underlyingFingerprint
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -747,11 +748,11 @@ class TunnelService : Service() {
 
     private fun activeUnderlyingFingerprint(): String {
         val cm = connectivityManager ?: return ""
-        return activeNetworks.mapNotNull { network ->
+        return underlyingFingerprint(activeNetworks.mapNotNull { network ->
             val caps = cm.getNetworkCapabilities(network) ?: return@mapNotNull null
             if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return@mapNotNull null
-            "$network:${networkCapabilityFingerprint(caps)}"
-        }.sorted().joinToString("|")
+            network.toString() to networkCapabilityFingerprint(caps)
+        })
     }
 
     // ── Weak network (EDGE/2G): pause, resume on 3G+ or Wi-Fi ──

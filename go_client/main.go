@@ -298,7 +298,11 @@ func main() {
 	setupGlobalResolver(*goDNS, parseDNSFallback(*dnsFallback))
 	if strings.TrimSpace(*proxyLink) != "" {
 		if !*proxyBridge {
-			runProxyMode(ctx, *proxyLink, *tunFdSock)
+			if isWarpLink(*proxyLink) {
+				runWarpMode(ctx, *proxyLink, *tunFdSock)
+			} else {
+				runProxyMode(ctx, *proxyLink, *tunFdSock)
+			}
 			workerErrors.flushAll()
 			log.Println("[КЛИЕНТ] Все воркеры завершены")
 			return

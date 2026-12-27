@@ -76,3 +76,18 @@ func recvTunFD(sockPath string) (*os.File, error) {
 	rawDiagf("recvTunFD: received fd=%d", fds[0])
 	return os.NewFile(uintptr(fds[0]), "tun"), nil
 }
+
+// pollableTun — тот же TUN, но Close прерывает ожидающий Read: обычный файл из
+// os.NewFile с блокирующим дескриптором этого не умеет.
+func pollableTun(f *os.File) (*os.File, error) {
+	fd, err := unix.Dup(int(f.Fd()))
+	if err != nil {
+		return nil, err
+	}
+	f.Close()
+	if err := unix.SetNonblock(fd, true); err != nil {
+		unix.Close(fd)
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), "tun"), nil
+}
