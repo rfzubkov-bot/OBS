@@ -1074,6 +1074,7 @@ class TunnelService : Service() {
     private var powerSaveReceiver: BroadcastReceiver? = null
 
     private var autoPowerJob: kotlinx.coroutines.Job? = null
+    private var bypassJob: kotlinx.coroutines.Job? = null
 
     /**
      * Энергосбережение Android (на vivo включается само при низком заряде)
@@ -1097,6 +1098,7 @@ class TunnelService : Service() {
         }
         registerReceiver(powerSaveReceiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
         autoPowerJob = TunnelManager.startAutoWatch(applicationContext)
+        bypassJob = TunnelManager.startBypassWatch(applicationContext)
     }
 
     /**
@@ -1520,6 +1522,7 @@ class TunnelService : Service() {
         screenStateReceiver?.let { unregisterReceiver(it) }
         powerSaveReceiver?.let { runCatching { unregisterReceiver(it) } }
         autoPowerJob?.cancel()
+        bypassJob?.cancel()
         networkCallback?.let {
             connectivityManager?.unregisterNetworkCallback(it)
         }

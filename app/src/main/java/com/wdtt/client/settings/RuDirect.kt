@@ -74,7 +74,7 @@ object RuDirect {
                 writeCache(app, memory!!.first, fresh)
                 if (changed && TunnelManager.running.value) {
                     TunnelManager.addNetworkLog("[ОБХОД] Список российских сервисов готов (${fresh.size} сетей) — обновляю маршруты VPN")
-                    TunnelManager.reloadWireGuard()
+                    TunnelManager.applyBypass()
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

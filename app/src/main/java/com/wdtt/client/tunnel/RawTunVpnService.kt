@@ -146,11 +146,8 @@ class RawTunVpnService : VpnService() {
     }
 
     /**
-     * Обход/исключения сайтов: в отличие от WireGuard (AllowedIPs можно
-     * поменять на лету без разрыва туннеля), здесь список читается только
-     * при подъёме TUN — VpnService.Builder не поддерживает изменение
-     * маршрутов уже установленного интерфейса. Если список меняют при
-     * активном Raw-туннеле, применится только при следующем подключении.
+     * Обход сайтов: маршруты поднятого TUN изменить нельзя, поэтому при изменении
+     * списка RawTunEngine.swapTun поднимает новый TUN рядом (2.2.58).
      */
     private fun applyBypassRoutes(builder: Builder, includeBuiltIn: Boolean, dnsServers: List<String>) {
         builtInApplied = false

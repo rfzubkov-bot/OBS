@@ -208,6 +208,11 @@ func main() {
 					health.setTotal(active)
 					log.Printf("[АВТО] По нагрузке работают %d из %d потоков (без перезапуска)", active, idleAllWorkers.Load())
 				}
+			case line == "TUN_SWAP":
+				select {
+				case tunSwapCh <- struct{}{}:
+				default:
+				}
 			case line == "IDLE_ON":
 				all, keep := int(idleAllWorkers.Load()), int(idleKeepWorkers.Load())
 				if all > keep && keep > 0 && idlePark.limitTo(1) {
@@ -616,6 +621,7 @@ func main() {
 				disp.AttachTUN(tunFile)
 				log.Println("[RAW] TUN подключён, трафик пошёл")
 				rawTunAttached.Store(true)
+				go tunSwapLoop(ctx, disp, *tunFdSock)
 				startAPIProxy(ctx, disp, ip, mtuStr, *apiProxy, *apiTarget, *releaseProxy)
 				// 2.2.9: прямой маршрут до сервера, VK в запасе (direct_route.go).
 				startDirectRoute(ctx, tp, peer, disp, *deviceID, *connPassword, stats)

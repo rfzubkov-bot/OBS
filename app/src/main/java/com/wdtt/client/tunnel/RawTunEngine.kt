@@ -25,6 +25,7 @@ object RawTunEngine {
     private var activeIp = ""
     private var activeDnsCsv = ""
     private var activeMtu = 0
+    private var activeSockName = ""
     private var reuseTunOnNextStart = false
 
     @Volatile
@@ -88,6 +89,7 @@ object RawTunEngine {
                 try {
                     diag("TunFdBridge.sendOnce(sockName=$sockName) — waiting for go_client to connect and receive fd...")
                     TunFdBridge.sendOnce(sockName, pfd)
+                    activeSockName = sockName
                     running = true
                     diag("TunFdBridge.sendOnce() returned OK — fd handed off to go_client")
                     TunnelManager.addNetworkLog("[RAW] TUN fd передан в go_client")
@@ -119,6 +121,32 @@ object RawTunEngine {
 
     suspend fun stop(context: Context) = mutex.withLock {
         withContext(Dispatchers.IO) { stopLocked(context) }
+    }
+
+    /**
+     * 2.2.58: список обхода изменён — новый TUN с новыми маршрутами и приложениями
+     * отдаём работающему клиенту. [askClient] просит его принять fd. Клиент сейчас не
+     * подключён — TUN соберётся заново при его старте. false — нужно переподключение.
+     */
+    suspend fun swapTun(askClient: () -> Boolean): Boolean = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            if (!running) {
+                reuseTunOnNextStart = false
+                return@withContext true
+            }
+            val vpn = RawTunVpnService.instance ?: return@withContext false
+            try {
+                val pfd = vpn.establish(activeIp, activeDnsCsv, activeMtu)
+                if (!askClient()) return@withContext false
+                TunFdBridge.sendOnce(activeSockName, pfd)
+                true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                diag("swapTun() THREW: ${e.javaClass.simpleName}: ${e.message}", isError = true)
+                false
+            }
+        }
     }
 
     suspend fun prepareForReconnect() = mutex.withLock {

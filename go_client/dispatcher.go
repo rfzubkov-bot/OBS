@@ -103,6 +103,7 @@ type WorkerSlot struct {
 type Dispatcher struct {
 	localConn     net.PacketConn
 	tunFile       *os.File // не nil в -mode rawtun: сырые IP-пакеты вместо локального WG-loopback
+	tun           atomic.Pointer[os.File] // действующий TUN; tunFile — только признак режима
 	ready         chan struct{}
 	clientAddr    atomic.Pointer[net.Addr]
 	pinner        flowPinner  // мелкие UDP-потоки → один воркер (только rawtun), см. flow_pin.go
@@ -280,7 +281,24 @@ func NewDispatcherPendingTUN(ctx context.Context, stats *Stats) *Dispatcher {
 // диспетчеру и снимает блокировку с readLoop/writeLoop.
 func (d *Dispatcher) AttachTUN(f *os.File) {
 	d.tunFile = f
+	d.tun.Store(f)
 	close(d.ready)
+}
+
+// SwapTUN переводит чтение и запись на новый TUN (2.2.58: список обхода изменён),
+// потоки к серверу не трогает. Старое чтение завершится само: на ошибке или после
+// последнего пакета.
+func (d *Dispatcher) SwapTUN(f *os.File) {
+	if d.ctx.Err() != nil {
+		f.Close()
+		return
+	}
+	old := d.tun.Swap(f)
+	d.wg.Add(1)
+	go d.readLoop()
+	if old != nil {
+		old.Close()
+	}
 }
 
 func (d *Dispatcher) Shutdown() {
@@ -357,12 +375,13 @@ func (d *Dispatcher) readLoop() {
 	case <-d.ready:
 	}
 	if d.tunFile != nil {
-		rawDiagf("readLoop: разблокирован, начинаю читать из tunFile (fd=%v)", d.tunFile.Fd())
+		rawDiagf("readLoop: разблокирован, начинаю читать из tunFile ")
 	}
 
+	tun := d.tun.Load()
 	buf := make([]byte, readBufSize)
 	for {
-		if err := d.ctx.Err(); err != nil {
+		if err := d.ctx.Err(); err != nil || d.tun.Load() != tun {
 			return
 		}
 
@@ -370,12 +389,12 @@ func (d *Dispatcher) readLoop() {
 		var addr net.Addr
 		var err error
 		if d.tunFile != nil {
-			n, err = d.tunFile.Read(buf)
+			n, err = tun.Read(buf)
 		} else {
 			n, addr, err = d.localConn.ReadFrom(buf)
 		}
 		if err != nil {
-			if d.ctx.Err() != nil {
+			if d.ctx.Err() != nil || d.tun.Load() != tun {
 				return
 			}
 			if atomic.CompareAndSwapUint32(&d.firstReadErr, 0, 1) {
@@ -605,7 +624,7 @@ func (d *Dispatcher) writeLoop() {
 				if atomic.CompareAndSwapUint32(&d.firstPktDown, 0, 1) {
 					log.Printf("[ДИСП] [ДЕБАГ] Отправляем ПЕРВЫЙ пакет обратно в TUN (%d байт)", len(pkt))
 				}
-				if _, err := d.tunFile.Write(pkt); err != nil {
+				if _, err := d.tun.Load().Write(pkt); err != nil {
 					if d.ctx.Err() != nil {
 						putPktBuf(pkt)
 						return

@@ -241,7 +241,7 @@ fun AppsScreen(settingsStore: SettingsStore) {
                         )
                         if (running) {
                             Text(
-                                "Изменения применяются при следующем подключении.",
+                                "Изменения в списке применяются сразу.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -354,7 +354,7 @@ fun AppsScreen(settingsStore: SettingsStore) {
                     )
                     if (running) {
                         Text(
-                            "Изменения применяются при следующем подключении.",
+                            "Изменения в списке применяются сразу.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                         )

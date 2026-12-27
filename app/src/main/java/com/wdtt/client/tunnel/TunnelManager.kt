@@ -10,6 +10,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -2599,6 +2602,38 @@ object TunnelManager {
             scope.launch {
                 wgHelper?.reloadTunnel()
             }
+        }
+    }
+
+    /** 2.2.58: изменения в «Обходе» действуют сразу. Пауза — чтобы несколько отметок подряд применились разом. */
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    fun startBypassWatch(context: android.content.Context): Job = scope.launch {
+        val s = SettingsStore(context)
+        kotlinx.coroutines.flow.combine(
+            listOf(s.bypassRoutes, s.excludedApps, s.allowedApps, s.isWhitelist, s.ruDirect, s.blockedOnly)
+        ) { it.joinToString("\u0000") }
+            .distinctUntilChanged()
+            .drop(1)
+            .debounce(1_500)
+            .collect { applyBypass() }
+    }
+
+    /** Новые маршруты и приложения без разрыва соединения; не вышло — переподключение. */
+    suspend fun applyBypass() {
+        while (running.value && pausedForNetwork) delay(1_000)
+        val p = currentParams ?: return
+        if (!running.value) return
+        if (!isRawTunModeActive()) {
+            reloadWireGuard()
+            return
+        }
+        val live = !com.wdtt.client.lite.ProxyLinks.isProxyLink(p.connectionPassword) &&
+            RawTunEngine.swapTun { writeGoCommand("TUN_SWAP") }
+        if (live) {
+            addNetworkLog("[ОБХОД] Изменения применены без переподключения")
+        } else {
+            addNetworkLog("[ОБХОД] Изменения применяются переподключением")
+            reconnectAll("изменён список обхода", force = true)
         }
     }
 
