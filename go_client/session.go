@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"log"
 	"math/rand"
@@ -445,8 +446,13 @@ func RunSession(
 	}
 	defer activeConn.Close()
 
-	stats.ActiveConnections.Add(1)
-	defer stats.ActiveConnections.Add(-1)
+	// 2.2.59: прямой поток, который ещё ждёт настроек, не активен: при закрытом
+	// прямом пути приложение показало бы «Подключено».
+	directConf := tp.Direct && getConfig
+	if !directConf {
+		stats.ActiveConnections.Add(1)
+		defer stats.ActiveConnections.Add(-1)
+	}
 
 	// Запрос конфига
 	if getConfig && configCh != nil && tp.RawMode {
@@ -455,6 +461,10 @@ func RunSession(
 			errStr := confErr.Error()
 			if strings.Contains(errStr, "FATAL_AUTH") {
 				return false, confErr
+			}
+			// Молчание прямого пути — ещё не «на сервере нет RAW»: он может быть закрыт.
+			if ne := net.Error(nil); !tp.Direct && errors.As(confErr, &ne) && ne.Timeout() {
+				rawConfUnanswered.Store(true)
 			}
 			// Without the config the phone has no VPN interface: drop this stream
 			// so it reconnects and asks again, instead of counting as "ready".
@@ -471,6 +481,10 @@ func RunSession(
 			}
 		} else {
 			log.Printf("[ВОРКЕР #%d] Сервер ещё не назначил raw IP, повторим позже", sessionID)
+		}
+		if directConf {
+			stats.ActiveConnections.Add(1)
+			defer stats.ActiveConnections.Add(-1)
 		}
 	} else if getConfig && configCh != nil {
 		conf, confErr := RequestConfig(activeConn, localPort, deviceID, password)

@@ -127,9 +127,6 @@ func RequestRawConfig(conn net.Conn, deviceID, password string, gen int64) (ip, 
 	}
 	_ = conn.SetReadDeadline(time.Time{})
 	if readErr != nil {
-		if ne, ok := readErr.(net.Error); ok && ne.Timeout() {
-			rawConfUnanswered.Store(true)
-		}
 		return "", "", 0, fmt.Errorf("чтение ответа RAWCONF: %w", readErr)
 	}
 

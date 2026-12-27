@@ -18,6 +18,9 @@ const (
 	// dataDupPerSec — пакеты с данными (2.2.54): запросы, начало TLS, отправка
 	// файлов. Свой предел, чтобы его не съедали подтверждения; это до ~2 Мбит/с.
 	dataDupPerSec = 200
+	// dataDupLossPerSec — то же при потерях к серверу выше 3 % (2.2.59): до ~10 Мбит/с.
+	// Журналы 27.12: теряется 3–13 % отправки, видео и файлы уходят медленно.
+	dataDupLossPerSec = 1000
 	// callDupPerSec — пакеты UDP (2.2.57): голос — 50 в секунду, видеозвонок — до
 	// ~200. Повтора у звонка нет: потерянный пакет слышен как провал. Лишнюю копию
 	// отбрасывает само приложение (защита SRTP от повторов).
@@ -73,7 +76,7 @@ func (d *Dispatcher) sendCopy(pkt []byte, skipSlow bool, now time.Time) {
 		return
 	}
 	if hasTCPData(pkt) {
-		if !d.dataCopies.take(now, dataDupPerSec) {
+		if !d.dataCopies.take(now, losses.dataDupLimit(d.activeDirect)) {
 			return
 		}
 	} else if !d.copies.take(now, smallDupPerSec) {

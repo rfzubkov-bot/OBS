@@ -3,7 +3,9 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+	"log"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -58,7 +60,36 @@ func (t *lossTrack) next(seq, received uint32) lossCount {
 	return lossCount{up: sent, upLost: max(0, sent-got), down: got, downLost: got - 1}
 }
 
+// recentLoss — потери к серверу за последние 100–200 keepalive (2.2.59): больше
+// 3 % — отправке нужно больше копий (small_dup.go), меньше 2 % — уже нет.
+type recentLoss struct {
+	up, lost int
+	high     atomic.Bool
+}
+
+const recentLossMin = 40 // меньше замеров — доля ещё случайна
+
+// add возвращает true, если решение изменилось.
+func (r *recentLoss) add(c lossCount) bool {
+	r.up += c.up
+	r.lost += c.upLost
+	was := r.high.Load()
+	if r.up >= recentLossMin {
+		if r.lost*100 > r.up*3 {
+			r.high.Store(true)
+		} else if r.lost*100 < r.up*2 {
+			r.high.Store(false)
+		}
+	}
+	if r.up >= 200 {
+		r.up, r.lost = r.up/2, r.lost/2
+	}
+	return r.high.Load() != was
+}
+
 type lossJournal struct {
+	recentDirect, recentVK recentLoss
+
 	mu         sync.Mutex
 	direct, vk lossCount
 	next       time.Time
@@ -69,11 +100,30 @@ var losses lossJournal
 func (j *lossJournal) note(direct bool, c lossCount) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	total, recent, path := &j.vk, &j.recentVK, "через VK"
 	if direct {
-		j.direct.add(c)
-	} else {
-		j.vk.add(c)
+		total, recent, path = &j.direct, &j.recentDirect, "напрямую"
 	}
+	total.add(c)
+	if recent.add(c) {
+		if recent.high.Load() {
+			log.Printf("[ПОТЕРИ] %s: к серверу больше 3%% — копий при отправке до %d в секунду", path, dataDupLossPerSec)
+		} else {
+			log.Printf("[ПОТЕРИ] %s: к серверу меньше 2%% — копий при отправке до %d в секунду", path, dataDupPerSec)
+		}
+	}
+}
+
+// dataDupLimit — предел копий пакетов с данными для пути, по которому идёт трафик.
+func (j *lossJournal) dataDupLimit(direct bool) int {
+	r := &j.recentVK
+	if direct {
+		r = &j.recentDirect
+	}
+	if r.high.Load() {
+		return dataDupLossPerSec
+	}
+	return dataDupPerSec
 }
 
 func lossPart(lost, all int) string {

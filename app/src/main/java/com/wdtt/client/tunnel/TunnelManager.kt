@@ -2456,7 +2456,9 @@ object TunnelManager {
         val ctx = lastContext?.get()?.applicationContext ?: return
         scope.launch {
             // В канале «Прямой» сервер отвечает напрямую — VK Teams лишь запас, канал не меняем.
-            if (currentParams?.vkAuthMode.equals(SettingsStore.VK_AUTH_DIRECT, ignoreCase = true) && routeDirect) {
+            val directChannel = currentParams?.vkAuthMode.equals(SettingsStore.VK_AUTH_DIRECT, ignoreCase = true)
+            if (directChannel && !routeDirect) delay(5_000) // прямой путь подтверждается через ~3 с после запуска
+            if (directChannel && routeDirect) {
                 updateLog("vk_teams_fallback", "[КАНАЛ] VK Teams недоступен, но прямой путь работает — остаюсь на нём", 1, false)
                 return@launch
             }
@@ -3166,7 +3168,12 @@ object TunnelManager {
         }
     }
 
+    /** 2.2.59: VPN уже работает по прямому пути, а вход в звонок ещё идёт — этапы VK не показываем. */
+    private fun pipelineDone(): Boolean =
+        connectionPipeline.value.let { it.current == ConnectionStep.DONE && it.failed == null }
+
     private fun setConnectionPipelineCurrent(step: ConnectionStep) {
+        if (pipelineDone()) return
         connectionPipeline.update { state ->
             if (!state.visible) state else state.copy(current = step, failed = null, timedOut = false)
         }
@@ -3200,6 +3207,7 @@ object TunnelManager {
     }
 
     private fun advanceConnectionPipeline(completed: ConnectionStep, next: ConnectionStep) {
+        if (pipelineDone()) return
         connectionPipeline.update { state ->
             if (!state.visible) {
                 state
@@ -3216,6 +3224,7 @@ object TunnelManager {
     }
 
     private fun failConnectionPipeline(step: ConnectionStep) {
+        if (step in ConnectionStep.VK..ConnectionStep.DTLS && pipelineDone()) return
         pipelineHideJob?.cancel()
         pipelineHideJob = null
         cancelPipelineStepTimeout()

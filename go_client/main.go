@@ -571,12 +571,13 @@ func main() {
 	defer disp.Shutdown()
 
 	configCh := make(chan string, 1)
+	noMoreConfig := make(chan struct{}) // configCh не закрываем: в него пишут и прямые потоки
 	configDone := make(chan struct{})
 	go func() {
 		defer close(configDone)
 		select {
-		case rawConf, ok := <-configCh:
-			if !ok || rawConf == "" {
+		case rawConf := <-configCh:
+			if rawConf == "" {
 				return
 			}
 
@@ -623,8 +624,6 @@ func main() {
 				rawTunAttached.Store(true)
 				go tunSwapLoop(ctx, disp, *tunFdSock)
 				startAPIProxy(ctx, disp, ip, mtuStr, *apiProxy, *apiTarget, *releaseProxy)
-				// 2.2.9: прямой маршрут до сервера, VK в запасе (direct_route.go).
-				startDirectRoute(ctx, tp, peer, disp, *deviceID, *connPassword, stats)
 				return
 			}
 
@@ -642,9 +641,12 @@ func main() {
 					log.Printf("[SOCKS] Сервер остановлен: %v", err)
 				}
 			}
+		case <-noMoreConfig:
 		case <-ctx.Done():
 		}
 	}()
+	// 2.2.9: прямой маршрут до сервера, VK в запасе (direct_route.go).
+	startDirectRoute(ctx, tp, peer, disp, *deviceID, *connPassword, stats, configCh)
 
 	var wg sync.WaitGroup
 	workerIDCounter := 1
@@ -716,7 +718,7 @@ func main() {
 	}
 
 	wg.Wait()
-	close(configCh)
+	close(noMoreConfig)
 	<-configDone
 	workerErrors.flushAll()
 	log.Println("[КЛИЕНТ] Все воркеры завершены")

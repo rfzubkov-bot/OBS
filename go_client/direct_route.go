@@ -86,7 +86,7 @@ func directHold(fails int) time.Duration {
 
 // startDirectRoute запускает прямые потоки и переключатель (только rawtun).
 func startDirectRoute(ctx context.Context, tp *TurnParams, peer *net.UDPAddr, d *Dispatcher,
-	deviceID, password string, stats *Stats) {
+	deviceID, password string, stats *Stats, configCh chan<- string) {
 	if !directRouteEnabled() || !tp.RawMode || len(tp.WrapKey) != wrapKeyLen || peer == nil {
 		return
 	}
@@ -94,7 +94,7 @@ func startDirectRoute(ctx context.Context, tp *TurnParams, peer *net.UDPAddr, d 
 	dtp.Direct = true
 	log.Printf("[МАРШРУТ] Прямой маршрут включён: пробую сервер напрямую, VK — запасной путь")
 	for i := 1; i <= directWorkersCount; i++ {
-		go directWorkerLoop(ctx, &dtp, peer, d, directWorkerBase+i, deviceID, password, stats)
+		go directWorkerLoop(ctx, &dtp, peer, d, directWorkerBase+i, deviceID, password, stats, configCh)
 	}
 	r := newDirectRoute(d)
 	if stats != nil {
@@ -155,8 +155,27 @@ func sessionUntilWhitelist(ctx context.Context) (context.Context, context.Cancel
 	return sctx, cancel
 }
 
+// waitTunAttached ждёт запуска туннеля; false — контекст завершён.
+func waitTunAttached(ctx context.Context) bool {
+	for !rawTunAttached.Load() {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return ctx.Err() == nil
+}
+
 func directWorkerLoop(ctx context.Context, tp *TurnParams, peer *net.UDPAddr, d *Dispatcher,
-	id int, deviceID, password string, stats *Stats) {
+	id int, deviceID, password string, stats *Stats, configCh chan<- string) {
+	// 2.2.59: настройки туннеля просит и первый прямой поток, а не только VK, — VPN
+	// включается, не дожидаясь звонка. Остальные ждут: новое устройство сервер
+	// знает только после выдачи настроек.
+	first := id == directWorkerBase+1
+	if !first && !waitTunAttached(ctx) {
+		return
+	}
 	fails := 0
 	for ctx.Err() == nil {
 		if whitelistMode.Load() {
@@ -167,7 +186,7 @@ func directWorkerLoop(ctx context.Context, tp *TurnParams, peer *net.UDPAddr, d 
 		}
 		started := time.Now()
 		sctx, cancel := sessionUntilWhitelist(ctx)
-		_, err := RunSession(sctx, tp, peer, d, "", false, nil, id, &Credentials{},
+		_, err := RunSession(sctx, tp, peer, d, "", first && !rawTunAttached.Load(), configCh, id, &Credentials{},
 			deviceID, password, stats, nil, 0)
 		cancel()
 		if ctx.Err() != nil {
