@@ -80,6 +80,17 @@ func TestWarpTunEcho(t *testing.T) {
 	}
 }
 
+func TestWarpProbeNoAnswer(t *testing.T) {
+	if _, err := warpProbe(context.Background(), "warp://"); err == nil {
+		t.Fatal("неверная ссылка принята")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if ms, err := warpProbe(ctx, warpTestLink); ms != 0 || err != nil {
+		t.Fatalf("ответа нет, а пинг %d мс, %v", ms, err)
+	}
+}
+
 // Настоящий WARP: OBS_WARP_LINK_FILE — файл со ссылкой тестового аккаунта.
 func TestWarpLive(t *testing.T) {
 	file := os.Getenv("OBS_WARP_LINK_FILE")
@@ -107,5 +118,11 @@ func TestWarpLive(t *testing.T) {
 		t.Fatal("WARP не ответил")
 	}
 	st := warpDeviceStats(dev)
+	dev.Close()
+	ms, err := warpProbe(ctx, string(b))
+	if err != nil || ms < 1 {
+		t.Fatalf("проверка из «Профилей»: %d мс, %v", ms, err)
+	}
+	t.Logf("проверка из «Профилей»: %d мс", ms)
 	t.Logf("ответ %d мс, принято %d, отправлено %d", tn.rttMs.Load(), st.rx, st.tx)
 }

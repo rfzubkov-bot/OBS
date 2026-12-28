@@ -271,6 +271,7 @@ func main() {
 	releaseProxy := flag.String("release-proxy", "", "rawtun: локальный HTTP-прокси 127.0.0.1:порт для проверки обновлений приложения через туннель (только релизы GitHub)")
 	apiTarget := flag.String("api-target", "", "rawtun: адрес HTTP API сервера ip:порт (цель прокси API)")
 	proxyBridge := flag.Bool("proxy-bridge", false, "с -proxy-link: ключ подключается к своему серверу через туннель WDTT (мост VLESS↔WDTT)")
+	warpPing := flag.Bool("warp-ping", false, "с -proxy-link warp://: измерить пинг WARP и выйти")
 	proxyLink := flag.String("proxy-link", "", "ключ vless:// vmess:// trojan:// ss:// — работа через Xray вместо VK (TUN fd как в -mode rawtun)")
 	tunFdSock := flag.String("tun-fd-sock", "", "unix-сокет для получения TUN fd от Android (только -mode rawtun)")
 	diagOnly := flag.Bool("diag", false, "проверить соединение через VK (TURN, сервер, пароль, порты, MTU) и выйти")
@@ -322,6 +323,17 @@ func main() {
 	activeCaptchaMode := setCaptchaMode(*captchaMode)
 	activeVkAuthMode := setVkAuthMode(*vkAuthMode)
 	activeVkAnonPath := setVkAnonPath(*vkAnonPath)
+
+	if *warpPing {
+		pingCtx, stop := context.WithTimeout(ctx, 20*time.Second)
+		ms, err := warpProbe(pingCtx, *proxyLink)
+		stop()
+		if err != nil {
+			log.Printf("[WARP] Ошибка профиля: %v", err)
+		}
+		fmt.Printf("WARP_PING %d\n", ms)
+		return
+	}
 
 	if err := loadVkCredsFile(*vkCredsFile); err != nil {
 		log.Fatalf("[КЛИЕНТ] Ошибка чтения vk-creds-file: %v", err)

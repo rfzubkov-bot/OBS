@@ -27,11 +27,18 @@ func TestSmoothCountsWaitsAndRepeats(t *testing.T) {
 	now := time.Unix(1_000_000, 0)
 	j.report(now, 0)
 
-	// Запрос повторён, ответ через 4 с; один пакет ответа пришёл дважды.
+	// Запрос повторён, ответ через 4 с; ответ — пять пакетов.
 	j.up(smoothPkt(true, 1000, 1, 500), now)
 	j.up(smoothPkt(true, 1000, 1, 500), now.Add(time.Second))
-	j.down(smoothPkt(false, 1000, 1, 1200), now.Add(4*time.Second))
-	j.down(smoothPkt(false, 1000, 1, 1200), now.Add(4*time.Second))
+	// Пакеты 10, 12, 11 (не по порядку), 12 (копия), 13 (повтор первых данных).
+	for _, p := range []struct {
+		id  uint16
+		seq uint32
+	}{{10, 1}, {12, 2401}, {11, 1201}, {12, 2401}, {13, 1}} {
+		pkt := smoothPkt(false, 1000, p.seq, 1200)
+		binary.BigEndian.PutUint16(pkt[4:], p.id)
+		j.down(pkt, now.Add(4*time.Second))
+	}
 	// Быстрый ответ, номера байтов переходят через ноль.
 	j.up(smoothPkt(true, 1001, 0xffffff00, 500), now)
 	j.up(smoothPkt(true, 1001, 244, 500), now)
@@ -42,7 +49,7 @@ func TestSmoothCountsWaitsAndRepeats(t *testing.T) {
 
 	got := j.report(now.Add(smoothReportTime), 7)
 	want := "ответов 2, дольше 1 с: 1, дольше 3 с: 1, без ответа: 1, самый долгий 4.0 с" +
-		" | повторы: к серверу 1 из 5, от сервера 1 из 2 | не поместилось в очередь: к серверу 7, от сервера 2"
+		" | повторы: к серверу 1 из 5, от сервера 1 из 5 | от сервера не по порядку 1, копий 1 | не поместилось в очередь: к серверу 7, от сервера 2"
 	if !strings.HasSuffix(got, want) {
 		t.Fatalf("получено %q", got)
 	}

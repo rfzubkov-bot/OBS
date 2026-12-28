@@ -149,25 +149,26 @@ internal object DailyReport {
 
     private val smooth = Regex(
         """ПЛАВНОСТЬ].*ответов (\d+), дольше 1 с: (\d+), дольше 3 с: (\d+), без ответа: (\d+).*повторы: к серверу (\d+) из (\d+), от сервера (\d+) из (\d+)""" +
-            """ \| не поместилось в очередь: к серверу (\d+), от сервера (\d+)""",
+            """(?: \| от сервера не по порядку (\d+), копий (\d+))? \| не поместилось в очередь: к серверу (\d+), от сервера (\d+)""",
     )
     private val events = Regex("""событий сети (\d+)""")
 
     /** 2.2.57: итог за сутки — и для спокойного дня, в журнал ошибок попадают только плохие минуты. */
     fun smoothDay(log: String, now: Date): String {
-        val sum = LongArray(10)
+        val sum = LongArray(12)
         var lines = 0
         var net = 0L
         for (line in since(log.lineSequence(), dayAgo(now))) {
             events.find(line)?.let { net += it.groupValues[1].toLong() }
             val m = smooth.find(line) ?: continue
             lines++
-            for (i in sum.indices) sum[i] += m.groupValues[i + 1].toLong()
+            for (i in sum.indices) sum[i] += m.groupValues[i + 1].toLongOrNull() ?: 0L // до 2.2.62 порядка и копий в строке нет
         }
         val head = if (lines == 0) "нет данных" else
             "ответов ${sum[0]}, дольше 1 с: ${sum[1]}, дольше 3 с: ${sum[2]}, без ответа: ${sum[3]}" +
                 " · повторы: к серверу ${sum[4]} из ${sum[5]}, от сервера ${sum[6]} из ${sum[7]}" +
-                " · не поместилось в очередь: к серверу ${sum[8]}, от сервера ${sum[9]}"
+                " · от сервера не по порядку ${sum[8]}, копий ${sum[9]}" +
+                " · не поместилось в очередь: к серверу ${sum[10]}, от сервера ${sum[11]}"
         return "Плавность за сутки: $head · событий сети $net"
     }
 

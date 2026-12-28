@@ -28,12 +28,51 @@ type smoothFlow struct {
 	upSeen, downSeen bool
 	waitFrom         time.Time // запрос отправлен, ответа ещё не было
 	last             time.Time
+	// Номера пакетов IPv4 от сервера: у копии номер тот же, у повтора TCP — новый.
+	// shortcut: сайт с номером 0 во всех пакетах (без разрыва TCP) выглядит как копии.
+	idTop  uint16
+	idSeen [4]uint64 // бит n — номер idTop-n уже был
+}
+
+const (
+	pktNewer = iota // номер новее всех прежних
+	pktLate         // старый номер, ещё не приходил — пришёл не по порядку
+	pktCopy         // этот номер уже был
+)
+
+// noteID запоминает номер пакета и говорит, каким он пришёл.
+func (f *smoothFlow) noteID(id uint16) int {
+	if !f.downSeen {
+		f.idTop, f.idSeen = id, [4]uint64{1}
+		return pktNewer
+	}
+	if n := int(int16(id - f.idTop)); n > 0 {
+		var s [4]uint64
+		for i := 0; i+n < 256; i++ {
+			if f.idSeen[i/64]>>(i%64)&1 != 0 {
+				s[(i+n)/64] |= 1 << ((i + n) % 64)
+			}
+		}
+		s[0] |= 1
+		f.idTop, f.idSeen = id, s
+		return pktNewer
+	}
+	back := int(uint16(f.idTop - id))
+	if back >= 256 {
+		return pktLate
+	}
+	if f.idSeen[back/64]>>(back%64)&1 != 0 {
+		return pktCopy
+	}
+	f.idSeen[back/64] |= 1 << (back % 64)
+	return pktLate
 }
 
 type smoothCount struct {
 	answered, over1, over3, lost int
 	longest                      time.Duration
 	up, upAgain, down, downAgain int
+	downLate, downCopy           int // пришли не по порядку; наши копии
 }
 
 type smoothJournal struct {
@@ -132,11 +171,19 @@ func (j *smoothJournal) down(pkt []byte, now time.Time) {
 		return
 	}
 	j.c.down++
+	kind := f.noteID(binary.BigEndian.Uint16(pkt[4:6]))
 	end := seq + uint32(size)
-	if f.downSeen && int32(end-f.downNext) <= 0 {
-		j.c.downAgain++
-	} else {
+	if !f.downSeen || int32(end-f.downNext) > 0 {
 		f.downNext, f.downSeen = end, true
+		return
+	}
+	switch kind {
+	case pktCopy:
+		j.c.downCopy++
+	case pktLate:
+		j.c.downLate++
+	default:
+		j.c.downAgain++
 	}
 }
 
@@ -169,7 +216,7 @@ func (j *smoothJournal) report(now time.Time, droppedUp uint64) string {
 		return ""
 	}
 	return fmt.Sprintf("[ПЛАВНОСТЬ] За 5 мин: ответов %d, дольше 1 с: %d, дольше 3 с: %d, без ответа: %d, самый долгий %.1f с"+
-		" | повторы: к серверу %d из %d, от сервера %d из %d | не поместилось в очередь: к серверу %d, от сервера %d",
+		" | повторы: к серверу %d из %d, от сервера %d из %d | от сервера не по порядку %d, копий %d | не поместилось в очередь: к серверу %d, от сервера %d",
 		c.answered, c.over1, c.over3, c.lost, c.longest.Seconds(),
-		c.upAgain, c.up, c.downAgain, c.down, dropUp, dropDown)
+		c.upAgain, c.up, c.downAgain, c.down, c.downLate, c.downCopy, dropUp, dropDown)
 }

@@ -41,6 +41,10 @@ const (
 	// directRTTSlackDown — прямой медленнее VK больше чем на это directSlowFor подряд — на VK.
 	directRTTSlackDown = 150 * time.Millisecond
 	directSlowFor      = 10 * time.Second
+	// directFastCheck — 2.2.62: минимум за routeRTTWindow замечал отставание через
+	// 20–30 с (журнал 28.12: прямой 740 мс, VK 320 мс). Первый же медленный замер
+	// запускает проверку: свежий пинг обоих путей за это время решает.
+	directFastCheck = 3 * time.Second
 	// directBusyBps — прямой путь качает быстрее — он и так хорош, пинг вырос от очереди.
 	directBusyBps = 4_000_000
 )
@@ -234,9 +238,14 @@ func directHealthy(w *WorkerSlot, now time.Time) bool {
 
 // pathRTTNow — медиана последних замеров пинга живых потоков пути, 0 — нет данных.
 func pathRTTNow(ws []*WorkerSlot, now time.Time) time.Duration {
+	return pathRTTSince(ws, now, time.Time{})
+}
+
+// pathRTTSince — то же, но только по замерам не старше since.
+func pathRTTSince(ws []*WorkerSlot, now, since time.Time) time.Duration {
 	var v []int64
 	for _, w := range ws {
-		if directHealthy(w, now) {
+		if directHealthy(w, now) && w.Live.rttAt.Load() >= since.UnixMilli() {
 			if us := w.Live.rttUs.Load(); us > 0 {
 				v = append(v, us)
 			}
@@ -288,6 +297,8 @@ type directRoute struct {
 	directRTT    rttWindow
 	vkRTT        rttWindow
 	slowSince    time.Time // прямой путь заметно медленнее VK с этого момента
+	fastAt       time.Time // начало быстрой проверки (directFastCheck), ноль — не идёт
+	fastBytes    int64     // принято байт к её началу
 	// down — счётчик принятых байт (Stats.TotalBytesDown); nil — без учёта скорости.
 	down      func() int64
 	rateAt    time.Time
@@ -326,6 +337,38 @@ func (r *directRoute) run(ctx context.Context) {
 	}
 }
 
+// fastSlower — быстрая проверка: прямой путь сейчас медленнее VK. Замеры VK в
+// запасе старые, поэтому сначала просим все потоки измерить пинг заново: скачок
+// самой мобильной сети виден на обоих путях, и менять путь незачем.
+func (r *directRoute) fastSlower(now time.Time, direct, vk []*WorkerSlot) (d, v time.Duration, slower bool) {
+	if lowPowerMode.Load() {
+		r.fastAt = time.Time{}
+		return 0, 0, false
+	}
+	var bytes int64
+	if r.down != nil {
+		bytes = r.down()
+	}
+	if r.fastAt.IsZero() {
+		d, v = pathRTTNow(direct, now), pathRTTNow(vk, now)
+		if d > 0 && v > 0 && d > v+directRTTSlackDown {
+			r.fastAt, r.fastBytes = now, bytes
+			for _, w := range append(append([]*WorkerSlot(nil), direct...), vk...) {
+				w.kick.Store(true)
+			}
+		}
+		return d, v, false
+	}
+	dt := now.Sub(r.fastAt)
+	if dt < directFastCheck {
+		return 0, 0, false
+	}
+	d, v = pathRTTSince(direct, now, r.fastAt), pathRTTSince(vk, now, r.fastAt)
+	busy := (bytes-r.fastBytes)*8*int64(time.Second)/int64(dt) >= directBusyBps
+	r.fastAt = time.Time{}
+	return d, v, !busy && d > 0 && v > 0 && d > v+directRTTSlackDown
+}
+
 // step — одно решение переключателя (вынесено для тестов).
 func (r *directRoute) step(now time.Time) {
 	direct, vk, useDirect := r.d.routeSnapshot()
@@ -335,7 +378,7 @@ func (r *directRoute) step(now time.Time) {
 			r.d.SetRoute(false)
 		}
 		r.fails, r.holdUntil = 0, time.Time{}
-		r.healthySince, r.slowSince = time.Time{}, time.Time{}
+		r.healthySince, r.slowSince, r.fastAt = time.Time{}, time.Time{}, time.Time{}
 		r.directRTT.reset()
 		return
 	}
@@ -370,6 +413,11 @@ func (r *directRoute) step(now time.Time) {
 		} else if now.Sub(r.slowSince) >= directSlowFor {
 			r.toVK(now, fmt.Sprintf("прямой путь медленнее (пинг %d мс, через VK %d мс)",
 				dRTT.Milliseconds(), vRTT.Milliseconds()), vkCount)
+			return
+		}
+		if d, v, slow := r.fastSlower(now, direct, vk); slow {
+			r.toVK(now, fmt.Sprintf("прямой путь медленнее (пинг %d мс, через VK %d мс)",
+				d.Milliseconds(), v.Milliseconds()), vkCount)
 			return
 		}
 		if now.Sub(r.directSince) >= directStableReset {
@@ -412,7 +460,7 @@ func (r *directRoute) toVK(now time.Time, reason string, vkCount int) {
 	hold := directHold(r.fails)
 	r.holdUntil = now.Add(hold)
 	r.healthySince = time.Time{}
-	r.slowSince = time.Time{}
+	r.slowSince, r.fastAt = time.Time{}, time.Time{}
 	// Замеры прямого пути под нагрузкой и до неудачи — не в счёт при возврате.
 	r.directRTT.reset()
 	log.Printf("[МАРШРУТ] Через VK (%d потоков): %s. Снова попробую напрямую через %d с",

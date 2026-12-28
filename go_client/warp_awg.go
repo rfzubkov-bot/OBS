@@ -177,6 +177,44 @@ func warpConnect(ctx context.Context, dev *device.Device, t *warpTun, c warpConf
 	return false
 }
 
+// warpIdle — вместо TUN при проверке из «Профилей»: телефон ничего не шлёт.
+type warpIdle struct{ quit chan struct{} }
+
+func (w warpIdle) Read([]byte) (int, error)    { <-w.quit; return 0, os.ErrClosed }
+func (w warpIdle) Write(b []byte) (int, error) { return len(b), nil }
+func (w warpIdle) Close() error                { close(w.quit); return nil }
+
+// warpProbe — пинг WARP без VPN: рукопожатие и ответ внутри туннеля, лучший из
+// замеров; 0 — ответа нет. Первый замер включает рукопожатие, поэтому их три.
+func warpProbe(ctx context.Context, link string) (int64, error) {
+	c, err := parseWarpLink(link)
+	if err != nil {
+		return 0, err
+	}
+	t := newWarpTun(warpIdle{make(chan struct{})}, c.ip)
+	dev, err := startWarpDevice(t, c)
+	if err != nil {
+		t.Close()
+		return 0, err
+	}
+	defer dev.Close()
+	if !warpConnect(ctx, dev, t, c) {
+		return 0, nil
+	}
+	best := t.rttMs.Load()
+	for i := 0; i < 2; i++ {
+		since := time.Now().UnixNano()
+		t.ping()
+		for n := 0; n < 100 && t.pongAt.Load() <= since; n++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if ms := t.rttMs.Load(); t.pongAt.Load() > since && (best == 0 || ms < best) {
+			best = ms
+		}
+	}
+	return max(1, best), nil
+}
+
 // runWarpMode работает до отмены ctx (STOP от приложения).
 func runWarpMode(ctx context.Context, link, tunFdSock string) {
 	c, err := parseWarpLink(link)

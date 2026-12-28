@@ -118,6 +118,7 @@ type sessionLiveness struct {
 	// unansweredSince — unix ms самого раннего keepalive без ответа, 0 — все отвечены.
 	unansweredSince atomic.Int64
 	rttUs           atomic.Int64 // последний замер пинга этого потока, мкс
+	rttAt           atomic.Int64 // unix ms этого замера
 	pongs           atomic.Int64 // сколько ответов на keepalive пришло всего
 	// txUnanswered — unix ms первого отправленного пакета, после которого от
 	// сервера ничего не пришло; 0 — ответ был. Только прямые потоки (2.2.9).
@@ -168,6 +169,7 @@ func (l *sessionLiveness) notePong(now time.Time) {
 	if sent := l.kaSentAt.Swap(0); sent > 0 {
 		rtt := time.Duration(now.UnixNano() - sent)
 		l.rttUs.Store(rtt.Microseconds())
+		l.rttAt.Store(now.UnixMilli())
 		notePingSample(rtt)
 	}
 }

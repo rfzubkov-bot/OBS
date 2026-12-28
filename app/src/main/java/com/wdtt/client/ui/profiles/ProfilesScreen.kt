@@ -173,10 +173,12 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
                     if (!pinging) scope.launch {
                         pinging = true
                         pings.clear()
-                        // WARP отвечает только своему клиенту: измерить его снаружи нельзя.
-                        val servers = profiles.filter { !it.isWarp }
+                        // Подключённый WARP вторым соединением не проверяется: оно прервало бы рабочее.
+                        val busyWarp = profiles.firstOrNull { it.isWarp && running && it.id == activeId }
+                        busyWarp?.let { pings[it.id] = if (ping > 0) ping else PING_FAILED }
+                        val servers = profiles.filter { it.id != busyWarp?.id }
                         servers.forEach { pings[it.id] = PING_MEASURING }
-                        com.wdtt.client.lite.ProfilePing.measureAll(servers) { id, ms -> pings[id] = ms ?: PING_FAILED }
+                        com.wdtt.client.lite.ProfilePing.measureAll(context, servers) { id, ms -> pings[id] = ms ?: PING_FAILED }
                         pinging = false
                     }
                 },

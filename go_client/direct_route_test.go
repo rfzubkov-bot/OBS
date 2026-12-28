@@ -184,6 +184,7 @@ func setRTT(now time.Time, ms int64, ws ...*WorkerSlot) {
 	for _, w := range ws {
 		w.Live.notePong(now)
 		w.Live.rttUs.Store(ms * 1000)
+		w.Live.rttAt.Store(now.UnixMilli())
 	}
 }
 
@@ -206,6 +207,48 @@ func TestDirectRouteSkipsSlowDirect(t *testing.T) {
 	}
 	if d.activeDirect {
 		t.Fatal("прямой путь на 570 мс медленнее VK — должны остаться на VK")
+	}
+}
+
+// 2.2.62: отставание прямого пути видно за секунды, а общий скачок сети и
+// старый замер VK путь не меняют.
+func TestDirectRouteLeavesFast(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		vkMs    int64
+		vkFresh bool
+		leave   bool
+	}{
+		{"VK быстрый", 130, true, true},
+		{"скачок у всей сети", 720, true, false},
+		{"VK не ответил на проверку", 130, false, false},
+	} {
+		t0 := time.Now()
+		d := testRouteDispatcher()
+		vk := testSlot(1, false, t0)
+		dirs := []*WorkerSlot{testSlot(901, true, t0), testSlot(902, true, t0)}
+		d.Register(vk)
+		for _, w := range dirs {
+			d.Register(w)
+		}
+		d.SetRoute(true)
+		r := newDirectRoute(d)
+		r.directSince = t0
+		setRTT(t0, 130, vk)
+		setRTT(t0, 140, dirs...)
+		r.step(t0)
+		vk.kick.Store(false)
+		for i := 1; i <= 8; i++ {
+			now := t0.Add(time.Duration(i) * 500 * time.Millisecond)
+			setRTT(now, 700, dirs...)
+			if vk.kick.Swap(false) && c.vkFresh {
+				setRTT(now, c.vkMs, vk)
+			}
+			r.step(now)
+		}
+		if d.activeDirect == c.leave {
+			t.Errorf("%s: activeDirect=%v", c.name, d.activeDirect)
+		}
 	}
 }
 
