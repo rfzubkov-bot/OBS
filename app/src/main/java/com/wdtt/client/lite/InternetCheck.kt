@@ -4,7 +4,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -29,6 +31,13 @@ object InternetCheck {
             urls.map { u -> async { reach(u, timeoutMs) } }.awaitAll().any { it }
         }
     }
+
+    /** Ждёт, пока интернет появится, но не дольше [maxMs]. true — появился. */
+    suspend fun waitFor(maxMs: Long, stepMs: Long = 3_000L, check: suspend () -> Boolean = { direct() }): Boolean =
+        withTimeoutOrNull(maxMs) {
+            while (!check()) delay(stepMs)
+            true
+        } ?: false
 
     private fun reach(url: String, timeoutMs: Int): Boolean {
         var conn: HttpURLConnection? = null

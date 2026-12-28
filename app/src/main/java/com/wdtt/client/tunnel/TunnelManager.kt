@@ -1056,11 +1056,9 @@ object TunnelManager {
         reconnectRetryJob = scope.launch {
             if (noNetwork && reconnectRetryStreak <= 2) {
                 // 2.2.57: сеть часто возвращается через секунды — минуту не выжидаем.
-                for (i in 1..6) {
-                    delay(waitMs / 6)
-                    if (currentParams == null || process != null) return@launch
-                    if (com.wdtt.client.lite.InternetCheck.direct()) break
-                }
+                // 2.2.61: проверка каждые 3 с вместо 10.
+                delay(3_000)
+                com.wdtt.client.lite.InternetCheck.waitFor(waitMs - 3_000)
             } else {
                 delay(waitMs)
             }

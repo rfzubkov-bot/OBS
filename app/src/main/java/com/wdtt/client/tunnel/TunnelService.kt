@@ -1124,6 +1124,18 @@ class TunnelService : Service() {
                 TunnelManager.addNetworkLog("[СОН] Туннель работает после пробуждения.")
                 return@launch
             }
+            // 2.2.61: после смены соты сеть бывает мертва 1–2 минуты (журнал 27.12, 15:46).
+            // Перезапуск без интернета только убивает клиента, который сам ждёт сеть.
+            if (!com.wdtt.client.lite.InternetCheck.direct()) {
+                TunnelManager.addNetworkLog("[СОН] Интернета нет — жду сеть, клиент работает.")
+                val back = com.wdtt.client.lite.InternetCheck.waitFor(120_000L)
+                if (back) delay(12_000)
+                if (!deviceWasInteractive || !TunnelManager.running.value || isTunnelPaused || activeNetworks.isEmpty()) return@launch
+                if (back && TunnelManager.hasRecentTransportActivity(45_000L)) {
+                    TunnelManager.addNetworkLog("[СОН] Интернет вернулся, туннель работает без перезапуска.")
+                    return@launch
+                }
+            }
             val now = System.currentTimeMillis()
             if (now - lastNetworkRecoveryAttemptMs < 120_000L) return@launch
             lastNetworkRecoveryAttemptMs = now
