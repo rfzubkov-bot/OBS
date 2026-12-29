@@ -450,8 +450,8 @@ func RunSession(
 	// прямом пути приложение показало бы «Подключено».
 	directConf := tp.Direct && getConfig
 	if !directConf {
-		stats.addActive(tp.Transport == "tcp", 1)
-		defer stats.addActive(tp.Transport == "tcp", -1)
+		stats.addActive(streamKind(tp, sessionID), 1)
+		defer stats.addActive(streamKind(tp, sessionID), -1)
 	}
 
 	// Запрос конфига
@@ -483,8 +483,8 @@ func RunSession(
 			log.Printf("[ВОРКЕР #%d] Сервер ещё не назначил raw IP, повторим позже", sessionID)
 		}
 		if directConf {
-			stats.addActive(tp.Transport == "tcp", 1)
-			defer stats.addActive(tp.Transport == "tcp", -1)
+			stats.addActive(streamKind(tp, sessionID), 1)
+			defer stats.addActive(streamKind(tp, sessionID), -1)
 		}
 	} else if getConfig && configCh != nil {
 		conf, confErr := RequestConfig(activeConn, localPort, deviceID, password)

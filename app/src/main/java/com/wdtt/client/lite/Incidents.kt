@@ -109,9 +109,7 @@ object Incidents {
             NetTypeProbe.OTHER -> "другая"
             else -> "нет"
         }
-        val operator = runCatching {
-            context.getSystemService(android.telephony.TelephonyManager::class.java)?.networkOperatorName
-        }.getOrNull().orEmpty().trim().ifEmpty { "неизвестен" }
+        val operator = SimOperator.displayName(context).ifEmpty { "неизвестен" }
         val lists = when (WhitelistProbe.status.value) {
             WhitelistProbe.Status.WHITELIST -> "да"
             WhitelistProbe.Status.OPEN -> "нет"

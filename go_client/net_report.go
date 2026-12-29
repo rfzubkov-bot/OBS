@@ -54,6 +54,25 @@ func setNetType(s string) bool {
 	return true
 }
 
+// netInfo (3.0.1) — оператор («op») и белые списки («wl»: yes/no) от приложения:
+// флаг -net-info и команда NET_INFO op=...&wl=... Только для карточки устройства у админа.
+var netInfo atomic.Value // url.Values
+
+func setNetInfo(q string) {
+	v, err := url.ParseQuery(strings.TrimSpace(q))
+	if err != nil {
+		return
+	}
+	out := url.Values{}
+	if op := strings.TrimSpace(v.Get("op")); op != "" && len(op) <= 40 {
+		out.Set("op", op)
+	}
+	if wl := v.Get("wl"); wl == "yes" || wl == "no" {
+		out.Set("wl", wl)
+	}
+	netInfo.Store(out)
+}
+
 // netField — поле приветствия; серверы без статистики его игнорируют.
 func netField() string {
 	if t := currentNetType(); t != "" {
@@ -84,6 +103,12 @@ func netReporter(ctx context.Context, dial func(context.Context, netip.AddrPort)
 		if s := liveStats.Load(); s != nil {
 			v.Set("tcp", strconv.Itoa(int(s.ActiveTCP.Load())))
 			v.Set("udp", strconv.Itoa(int(s.ActiveUDP.Load())))
+			v.Set("direct", strconv.Itoa(int(s.ActiveDirect.Load())))
+		}
+		if info, ok := netInfo.Load().(url.Values); ok {
+			for k := range info {
+				v.Set(k, info.Get(k))
+			}
 		}
 		if p, ok := losses.recentPercent(); ok {
 			v.Set("loss", strconv.FormatFloat(p, 'f', 1, 64))

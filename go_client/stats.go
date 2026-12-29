@@ -12,23 +12,39 @@ type Stats struct {
 	TotalBytesDown    atomic.Int64
 	ActiveConnections atomic.Int32
 	// 2.2.71: активные потоки по транспорту — для карточки «Время в сети» на главной.
-	ActiveTCP, ActiveUDP atomic.Int32
+	ActiveTCP, ActiveUDP, ActiveDirect atomic.Int32
 }
 
 // addActive считает поток активным (d=1) или нет (d=-1), в общем счёте и по транспорту.
-func (s *Stats) addActive(tcp bool, d int32) {
+// addActive считает поток по его собственному транспорту (3.0.1): в режиме
+// «TCP + UDP» потоки чередуются, а прямые потоки к серверу идут без VK.
+func (s *Stats) addActive(kind string, d int32) {
 	s.ActiveConnections.Add(d)
-	if tcp {
+	switch kind {
+	case "direct":
+		s.ActiveDirect.Add(d)
+	case turnTransportTCP:
 		s.ActiveTCP.Add(d)
-	} else {
+	default:
 		s.ActiveUDP.Add(d)
 	}
+}
+
+// streamKind — «direct», «tcp» или «udp» для потока sessionID.
+func streamKind(tp *TurnParams, sessionID int) string {
+	if tp.Direct {
+		return "direct"
+	}
+	return sessionTurnTransport(tp.Transport, sessionID)
 }
 
 // streamsPart — хвост строки [СТАТИСТИКА]: потоки TCP/UDP и потери к серверу.
 // Дописывается в конец: старые разборщики строки его не видят.
 func (s *Stats) streamsPart() string {
 	part := fmt.Sprintf(" | TCP: %d | UDP: %d", s.ActiveTCP.Load(), s.ActiveUDP.Load())
+	if n := s.ActiveDirect.Load(); n > 0 {
+		part += fmt.Sprintf(" | Прямых: %d", n)
+	}
 	if p, ok := losses.recentPercent(); ok {
 		part += fmt.Sprintf(" | Потери: %.1f%%", p)
 	}

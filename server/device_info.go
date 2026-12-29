@@ -165,10 +165,18 @@ type adminDeviceView struct {
 	LossPct  float64 `json:"loss_pct,omitempty"`
 	LossKnow bool    `json:"loss_known,omitempty"`
 	LiveAt   int64   `json:"live_at,omitempty"`
+	// 3.0.1: прямые потоки к серверу, тип сети, оператор и белые списки телефона.
+	LiveDirect int    `json:"live_direct,omitempty"`
+	LiveNet    string `json:"live_net,omitempty"`
+	Operator   string `json:"operator,omitempty"`
+	Whitelist  string `json:"whitelist,omitempty"`
 }
 
 type deviceLive struct {
 	tcp, udp  int
+	direct    int
+	net, op   string
+	wl        string
 	loss      float64
 	lossKnown bool
 	at        int64
@@ -187,6 +195,14 @@ func noteDeviceLive(deviceID string, r *http.Request) {
 	l := deviceLive{at: time.Now().Unix()}
 	l.tcp, _ = strconv.Atoi(r.FormValue("tcp"))
 	l.udp, _ = strconv.Atoi(r.FormValue("udp"))
+	l.direct, _ = strconv.Atoi(r.FormValue("direct"))
+	l.net = r.FormValue("net")
+	if op := r.FormValue("op"); len(op) <= 40 {
+		l.op = op
+	}
+	if wl := r.FormValue("wl"); wl == "yes" || wl == "no" {
+		l.wl = wl
+	}
 	if v, err := strconv.ParseFloat(r.FormValue("loss"), 64); err == nil && v >= 0 && v <= 100 {
 		l.loss, l.lossKnown = v, true
 	}
@@ -215,6 +231,7 @@ func deviceViews(ids []string) []adminDeviceView {
 		deviceLiveMu.Lock()
 		if l, ok := deviceLives[id]; ok && time.Now().Unix()-l.at < 300 {
 			v.LiveTCP, v.LiveUDP, v.LossPct, v.LossKnow, v.LiveAt = l.tcp, l.udp, l.loss, l.lossKnown, l.at
+			v.LiveDirect, v.LiveNet, v.Operator, v.Whitelist = l.direct, l.net, l.op, l.wl
 		}
 		deviceLiveMu.Unlock()
 		if activeRawDevices[id] > 0 {

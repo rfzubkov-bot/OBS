@@ -98,6 +98,7 @@ import com.wdtt.client.ui.profiles.VkAccountText
 import com.wdtt.client.ui.profiles.rememberVkSignedIn
 import com.wdtt.client.vkauth.VkLoginActivity
 import com.wdtt.client.vkauth.VkSession
+import androidx.compose.ui.text.withStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -177,6 +178,20 @@ fun ServerScreen() {
     val showForm = list != null && (list.isEmpty() || adding)
 
     val listState = rememberLazyListState()
+    // 3.0.1: данные сводки живут на уровне вкладки, а не в элементе списка: элемент,
+    // ушедший за экран, не грузит их заново и не меняет высоту (рывки при прокрутке).
+    val summaryId = selected?.id
+    var summaryKeys by remember(summaryId) { mutableStateOf<List<ObsKey>>(emptyList()) }
+    var summaryInfo by remember(summaryId) { mutableStateOf<ServerInfo?>(null) }
+    LaunchedEffect(summaryId, showForm) {
+        val s = selected ?: return@LaunchedEffect
+        if (showForm) return@LaunchedEffect
+        while (true) {
+            AdminApi.serverInfo(s).onSuccess { summaryInfo = it }
+            AdminApi.listKeys(s).onSuccess { summaryKeys = it }
+            delay(10_000)
+        }
+    }
     com.wdtt.client.ui.components.layout.GlassHeaderPage(
         title = "Сервер",
         scrolled = listState.canScrollBackward,
@@ -216,7 +231,9 @@ fun ServerScreen() {
             } else if (selected != null) {
                 item(key = "update-" + selected.id) { Pad { UpdateBanner(selected) } }
                 // 2.2.71: сводка для админа — всегда сверху, на любой вкладке.
-                item(key = "summary-" + selected.id) { Pad { ServerTopSummary(selected) } }
+                if (summaryInfo != null || summaryKeys.isNotEmpty()) {
+                    item(key = "summary-" + selected.id) { Pad { KeysSummary(summaryKeys, summaryInfo) } }
+                }
                 item(key = "tabs") {
                     Pad {
                         ArdttChoiceChipRow(
@@ -1330,10 +1347,23 @@ private fun KeyDevices(key: ObsKey, onUnbind: (String) -> Unit, onRename: (Strin
                 if (d != null && d.liveAt > 0) {
                     val loss = d.lossPct
                     Text(
-                        "у клиента: TCP ${d.liveTcp} · UDP ${d.liveUdp}" + (loss?.let { " · потери %.1f %%".format(it) } ?: ""),
+                        "у клиента: TCP ${d.liveTcp} · UDP ${d.liveUdp}" +
+                            (if (d.liveDirect > 0) " · напрямую ${d.liveDirect}" else "") +
+                            (loss?.let { " · потери %.1f %%".format(it) } ?: ""),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (loss != null && loss >= 3.0) Bad else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    // 3.0.1: сеть, оператор и белые списки телефона.
+                    val net = when (d.liveNet) { "cell" -> "мобильная"; "wifi" -> "Wi‑Fi"; "other" -> "другая"; else -> "" }
+                    val wl = when (d.whitelist) { "yes" -> "белые списки"; "no" -> "без белых списков"; else -> "" }
+                    val line = listOf(net, d.operator, wl).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (line.isNotEmpty()) {
+                        Text(
+                            "сеть: $line",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (d.whitelist == "yes") MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 if (d != null && d.report.isNotBlank()) {
                     Text(
@@ -1707,29 +1737,16 @@ private fun BackupSection(server: OwnServer) {
 }
 
 /** 2.2.71: сводка сверху вкладки «Сервер»: загрузка, трафик, ключи; обновляется раз в 10 с. */
-@Composable
-private fun ServerTopSummary(server: OwnServer) {
-    var keys by remember(server.id) { mutableStateOf<List<ObsKey>>(emptyList()) }
-    var info by remember(server.id) { mutableStateOf<ServerInfo?>(null) }
-    LaunchedEffect(server.id) {
-        while (true) {
-            AdminApi.serverInfo(server).onSuccess { info = it }
-            AdminApi.listKeys(server).onSuccess { keys = it }
-            delay(10_000)
-        }
-    }
-    if (info != null || keys.isNotEmpty()) KeysSummary(keys, info)
-}
 
 /** 2.2.71: ключей, в сети, потоков сейчас, трафик и обрывы из сводок телефонов. */
 @Composable
 internal fun KeysSummary(keys: List<ObsKey>, info: ServerInfo? = null) {
     val p = com.wdtt.client.ui.minimal.Mini.palette()
-    val online = keys.count { ObsLinks.status(it) == KeyStatus.Online }
-    val streams = keys.sumOf { k -> k.devices.sumOf { it.streams } }
-    val drops = keys.sumOf { k -> k.devices.sumOf { KeyDrops.of(it.report) } }
-    val reported = keys.any { k -> k.devices.any { it.report.isNotBlank() } }
-    val traffic = keys.sumOf { it.downBytes + it.upBytes }
+    val online = remember(keys) { keys.count { ObsLinks.status(it) == KeyStatus.Online } }
+    val streams = remember(keys) { keys.sumOf { k -> k.devices.sumOf { it.streams } } }
+    val drops = remember(keys) { keys.sumOf { k -> k.devices.sumOf { KeyDrops.of(it.report) } } }
+    val reported = remember(keys) { keys.any { k -> k.devices.any { it.report.isNotBlank() } } }
+    val traffic = remember(keys) { keys.sumOf { it.downBytes + it.upBytes } }
     // Версии приложения на устройствах: сколько уже на этой (последней) версии.
     val latest = com.wdtt.client.BuildConfig.VERSION_NAME
     val apps = keys.flatMap { k -> k.devices.mapNotNull { d -> d.app.takeIf { it.isNotBlank() } } }
@@ -1776,10 +1793,21 @@ internal fun KeysSummary(keys: List<ObsKey>, info: ServerInfo? = null) {
                 Text("в сети $online", color = if (online > 0) p.ok else p.muted, style = MaterialTheme.typography.bodySmall)
             }
             com.wdtt.client.ui.minimal.MCard(Modifier.weight(1f)) {
-                com.wdtt.client.ui.minimal.MLabel("Потоков сейчас")
-                com.wdtt.client.ui.minimal.MBig("$streams", size = 26.sp)
-                Text(if (reported) "обрывов за сутки $drops" else "обрывы — после обновления сервера",
-                    color = if (drops > 10) p.accent else p.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                // 3.0.1: «потоки / обрывы» — потоки сейчас чёрным, обрывы за сутки красным.
+                com.wdtt.client.ui.minimal.MLabel(if (reported) "Потоки / обрывы" else "Потоков сейчас")
+                Text(
+                    androidx.compose.ui.text.buildAnnotatedString {
+                        append("$streams")
+                        if (reported) {
+                            withStyle(androidx.compose.ui.text.SpanStyle(color = p.muted)) { append(" / ") }
+                            withStyle(androidx.compose.ui.text.SpanStyle(color = MaterialTheme.colorScheme.error)) { append("$drops") }
+                        }
+                    },
+                    color = p.ink, fontSize = 26.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    letterSpacing = (-0.5).sp, maxLines = 1, softWrap = false,
+                )
+                Text(if (reported) "сейчас / за сутки" else "обрывы — после обновления сервера",
+                    color = p.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
         }
         com.wdtt.client.ui.minimal.MCard(Modifier.fillMaxWidth()) {

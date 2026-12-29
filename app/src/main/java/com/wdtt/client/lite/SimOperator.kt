@@ -47,6 +47,24 @@ object SimOperator {
         }
     }
 
+    /**
+     * Имя оператора для людей (3.0.1): SIM мобильного интернета, известный оператор —
+     * по названию и коду сети, иначе имя SIM или сети, иначе код «250-01». Пусто — SIM нет.
+     */
+    fun displayName(context: Context): String = runCatching {
+        detect(context)?.let { return@runCatching it.title }
+        val base = context.applicationContext.getSystemService(TelephonyManager::class.java) ?: return@runCatching ""
+        val dataSub = android.telephony.SubscriptionManager.getDefaultDataSubscriptionId()
+        val tm = if (dataSub != android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+            runCatching { base.createForSubscriptionId(dataSub) }.getOrDefault(base)
+        } else base
+        val name = listOf(tm.simOperatorName, tm.networkOperatorName, base.networkOperatorName)
+            .map { it.orEmpty().trim() }.firstOrNull { it.isNotEmpty() }
+        if (name != null) return@runCatching name
+        val code = tm.simOperator?.takeIf { it.length >= 5 } ?: tm.networkOperator.orEmpty()
+        if (code.length >= 5) "код сети ${code.take(3)}-${code.substring(3)}" else ""
+    }.getOrDefault("")
+
     fun detect(context: Context): Operator? = runCatching {
         val base = context.applicationContext.getSystemService(TelephonyManager::class.java) ?: return null
         // SIM мобильного интернета (2.2.1): на двух SIM «по умолчанию» может быть другая.

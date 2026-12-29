@@ -65,6 +65,11 @@ data class ObsDevice(
     val liveUdp: Int = 0,
     val lossPct: Double? = null,
     val liveAt: Long = 0L,
+    /** 3.0.1: прямые потоки, сеть («cell»/«wifi»/«other»), оператор и белые списки («yes»/«no»). */
+    val liveDirect: Int = 0,
+    val liveNet: String = "",
+    val operator: String = "",
+    val whitelist: String = "",
 )
 
 /** WARP on the server (`/admin/warp`). */
@@ -199,6 +204,8 @@ object AdminApi {
                         liveTcp = d.optInt("live_tcp", 0), liveUdp = d.optInt("live_udp", 0),
                         lossPct = if (d.optBoolean("loss_known", false)) d.optDouble("loss_pct", 0.0) else null,
                         liveAt = d.optLong("live_at", 0L),
+                        liveDirect = d.optInt("live_direct", 0), liveNet = d.optString("live_net"),
+                        operator = d.optString("operator"), whitelist = d.optString("whitelist"),
                         issues = d.optJSONArray("issues")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
                     )
                 }

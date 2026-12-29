@@ -52,6 +52,7 @@ class MinimalScreenshots {
         val s = StreamInfo.parse("Активных: 16 | Трафик: 1.00 МБ | ↓0.80 МБ / ↑0.20 МБ | Пинг: 94 мс | TCP: 9 | UDP: 7 | Потери: 0.4%")
         assertEquals(StreamInfo(9, 7, 0.4, true), s)
         assertEquals(false, StreamInfo.parse("Активных: 16 | Трафик: 1.00 МБ").known)
+        assertEquals(StreamInfo(18, 18, 6.2, true, direct = 4), StreamInfo.parse("Активных: 40 | TCP: 18 | UDP: 18 | Прямых: 4 | Потери: 6.2%"))
     }
 
     @Config(sdk = [35], qualifiers = "w400dp-h860dp-xxhdpi")

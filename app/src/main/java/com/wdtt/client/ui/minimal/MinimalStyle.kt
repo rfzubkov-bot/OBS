@@ -225,13 +225,17 @@ fun MBars(values: List<Float>, modifier: Modifier = Modifier, slots: Int = 7) {
 @Composable
 fun MMeter(label: String, value: String, fraction: Float, accent: Boolean = false) {
     val p = Mini.palette()
+    // 3.0.1: новое значение (процессор раз в 10 с) — плавный переход, без рывка полоски.
+    val shown by androidx.compose.animation.core.animateFloatAsState(
+        fraction.coerceIn(0f, 1f), androidx.compose.animation.core.tween(600), label = "meter",
+    )
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = p.ink)
             Text(value, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = if (accent) p.accent else p.ink)
         }
         Box(Modifier.padding(top = 4.dp, bottom = 8.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(p.track)) {
-            Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(3.dp).clip(RoundedCornerShape(2.dp)).background(if (accent) p.accent else p.ink))
+            Box(Modifier.fillMaxWidth(shown).height(3.dp).clip(RoundedCornerShape(2.dp)).background(if (accent) p.accent else p.ink))
         }
     }
 }

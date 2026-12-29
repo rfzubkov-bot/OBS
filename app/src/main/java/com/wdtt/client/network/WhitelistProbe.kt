@@ -147,7 +147,7 @@ object WhitelistProbe {
         _details.value = Details(
             status = status,
             network = network,
-            operator = operatorName(context),
+            operator = com.wdtt.client.lite.SimOperator.displayName(context),
             available = hits.filterValues { it }.keys.map(::serviceName).distinct(),
             unavailable = hits.filterValues { !it }.keys.map(::serviceName).distinct(),
             checkedAtMs = System.currentTimeMillis(),

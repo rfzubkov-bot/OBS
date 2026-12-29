@@ -115,12 +115,12 @@ internal fun NetTimeCard(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 MLabel("Время в сети")
-                Text(elapsed, color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+                Text(elapsed, color = p.accent, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
             }
             Column(horizontalAlignment = Alignment.End) {
                 Row {
-                    Text("↓ ${mb(downMb)}", color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text("  ↑ ${mb(upMb)}", color = p.ink, fontSize = 13.sp)
+                    Text("↓ ${mb(downMb)}", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("  ↑ ${mb(upMb)}", color = p.muted, fontSize = 13.sp)
                 }
                 MLabel(if (open) "свернуть ▴" else "подробнее ▾", modifier = Modifier.padding(top = 3.dp))
             }
@@ -130,10 +130,13 @@ internal fun NetTimeCard(
                 MLabel("Пинг · последние замеры")
                 PingChart(pings, Modifier.padding(top = 6.dp, bottom = 10.dp))
                 if (streams.known) {
-                    val total = (streams.tcp + streams.udp).coerceAtLeast(1)
+                    val total = (streams.tcp + streams.udp + streams.direct).coerceAtLeast(1)
                     val plan = planned.coerceAtLeast(total)
                     MMeter("TCP · потоки", "${streams.tcp}", streams.tcp.toFloat() / plan)
                     MMeter("UDP · потоки", "${streams.udp}", streams.udp.toFloat() / plan)
+                    if (streams.direct > 0) {
+                        MMeter("Напрямую к серверу · потоки", "${streams.direct}", streams.direct.toFloat() / plan)
+                    }
                     streams.lossPct?.let { loss ->
                         MMeter("Потери к серверу", "%.1f %%".format(loss), (loss / 10.0).toFloat(), accent = loss >= 3.0)
                     }

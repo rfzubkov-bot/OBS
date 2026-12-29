@@ -195,6 +195,8 @@ func main() {
 				if triggerFastCheck(time.Now()) {
 					log.Printf("[СЕТЬ] Смена соты — проверяю потоки сразу, мёртвые переподключаю через %d с", int(fastDeathTimeout.Seconds()))
 				}
+			case strings.HasPrefix(line, "NET_INFO "):
+				setNetInfo(strings.TrimPrefix(line, "NET_INFO "))
 			case strings.HasPrefix(line, "NET_TYPE "):
 				setNetType(strings.TrimPrefix(line, "NET_TYPE "))
 			case strings.HasPrefix(line, "GROUPS "):
@@ -250,6 +252,7 @@ func main() {
 	deviceID := flag.String("device-id", "unknown", "уникальный ID устройства")
 	deviceName := flag.String("device-name", "", "модель устройства для владельца сервера")
 	netTypeFlag := flag.String("net-type", "", "тип сети телефона для статистики: cell, wifi, other")
+	netInfoFlag := flag.String("net-info", "", "оператор и белые списки для карточки устройства: op=...&wl=yes|no")
 	netHandle := flag.Uint64("net-handle", 0, "handle сети Android, к которой привязать сокеты (Wi‑Fi без интернета → мобильная); 0 — сеть по умолчанию")
 	connPassword := flag.String("password", "", "пароль подключения")
 	captchaMode := flag.String("captcha-mode", "auto", "режим обхода капчи (auto/wv/rjs)")
@@ -291,6 +294,7 @@ func main() {
 	}
 	deviceNameHint = *deviceName
 	setNetType(*netTypeFlag)
+	setNetInfo(*netInfoFlag)
 	activeConnMode := strings.ToLower(strings.TrimSpace(*connMode))
 	if activeConnMode != "socks" && activeConnMode != "rawtun" {
 		activeConnMode = "vpn"

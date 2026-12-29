@@ -950,6 +950,7 @@ object TunnelManager {
                 if (!screenOn && com.wdtt.client.lite.SleepMode.lowPowerKeepalive(sleepMode)) writeGoCommand("SCREEN_OFF")
                 // Белые списки уже известны: прямой путь до сервера не пробовать (2.2.13).
                 if (com.wdtt.client.WhitelistProbe.status.value == com.wdtt.client.WhitelistProbe.Status.WHITELIST) writeGoCommand("WHITELIST_ON")
+                reportNetInfo(appContext)
                 wrapAuthTimeoutCount = 0
                 lastActiveAtMs = 0L
                 lastStatsReceivedAtMs = System.currentTimeMillis()
@@ -2789,6 +2790,23 @@ object TunnelManager {
     fun reportNetType(context: android.content.Context) {
         val t = com.wdtt.client.NetTypeProbe.current(context)
         if (t.isNotEmpty()) writeGoCommand("NET_TYPE $t")
+        reportNetInfo(context)
+    }
+
+    /** 3.0.1: оператор и белые списки — в карточку устройства у админа (go_client/net_report.go). */
+    fun reportNetInfo(context: android.content.Context, whitelist: Boolean? = null) {
+        val cell = com.wdtt.client.NetTypeProbe.current(context) == com.wdtt.client.NetTypeProbe.CELL
+        val op = if (cell) com.wdtt.client.lite.SimOperator.displayName(context) else ""
+        val wl = if (whitelist != null) (if (whitelist) "yes" else "no") else when (com.wdtt.client.WhitelistProbe.status.value) {
+            com.wdtt.client.WhitelistProbe.Status.WHITELIST -> "yes"
+            com.wdtt.client.WhitelistProbe.Status.OPEN -> "no"
+            else -> ""
+        }
+        val q = listOfNotNull(
+            op.takeIf { it.isNotEmpty() }?.let { "op=" + java.net.URLEncoder.encode(it.take(40), "UTF-8") },
+            wl.takeIf { it.isNotEmpty() }?.let { "wl=$it" },
+        ).joinToString("&")
+        writeGoCommand("NET_INFO $q")
     }
 
     /** 2.2.21: сменилась сота или вид мобильной сети — Go сразу проверяет потоки. */
@@ -2797,7 +2815,10 @@ object TunnelManager {
     }
 
     /** Белые списки включили/сняли: Go выключает/включает прямой путь до сервера. */
-    fun noteWhitelist(on: Boolean) { writeGoCommand(if (on) "WHITELIST_ON" else "WHITELIST_OFF") }
+    fun noteWhitelist(on: Boolean) {
+        writeGoCommand(if (on) "WHITELIST_ON" else "WHITELIST_OFF")
+        lastContext?.get()?.let { reportNetInfo(it, on) }
+    }
 
     private fun writeGoCommand(command: String): Boolean {
         val proc = process
