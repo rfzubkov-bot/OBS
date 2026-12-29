@@ -81,6 +81,7 @@ object CellFallback {
             .build()
         if (runCatching { cm.requestNetwork(request, cb, REQUEST_TIMEOUT_MS) }.isSuccess) {
             callback = cb
+            NetCallbackStats.registered("cell")
             TunnelManager.addNetworkLog("[СЕТЬ] Wi‑Fi без интернета — запрашиваю мобильную сеть")
         }
     }
@@ -113,7 +114,7 @@ object CellFallback {
         val hadHandle = handle != 0L
         handle = 0L
         wifi = null
-        callback?.let { cb -> runCatching { cm?.unregisterNetworkCallback(cb) } }
+        callback?.let { cb -> runCatching { cm?.unregisterNetworkCallback(cb) }; NetCallbackStats.unregistered("cell") }
         callback = null
         if (hadHandle) runCatching { cm?.bindProcessToNetwork(null) }
         val w = watch

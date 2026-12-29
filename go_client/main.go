@@ -315,7 +315,7 @@ func main() {
 		return
 	}
 	if *warpPing {
-		pingCtx, stop := context.WithTimeout(ctx, 20*time.Second)
+		pingCtx, stop := context.WithTimeout(ctx, 35*time.Second) // 2.2.69: 20 с не хватало, когда порт 2408 молчит
 		ms, err := warpProbe(pingCtx, *proxyLink)
 		stop()
 		if err != nil {

@@ -74,6 +74,8 @@ class TunnelService : Service() {
         // Сразу берем лок при создании
         acquireWakeLock()
         setupNetworkCallback()
+        // 2.2.69: сторож CPU пересоздаёт подписки на сеть (NetCallbackStats).
+        com.wdtt.client.lite.NetCallbackStats.resubscribe = { android.os.Handler(mainLooper).post { resubscribeNetwork() } }
         setupScreenStateReceiver()
         cellWatcher.start()
         TunnelManager.scope.launch {
@@ -367,6 +369,7 @@ class TunnelService : Service() {
                 }
 
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    com.wdtt.client.lite.NetCallbackStats.event("trusted")
                     // Сила сигнала меняется часто: уже назначенную проверку не откладываем.
                     if (!trustedOn || TunnelManager.trustedPause.value != null || trustedEvalJob?.isActive == true) return
                     scheduleTrustedEval(com.wdtt.client.lite.TrustedWifi.ENTER_DELAY_MS)
@@ -377,7 +380,7 @@ class TunnelService : Service() {
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                 .build()
             runCatching { cm.registerNetworkCallback(request, callback) }
-                .onSuccess { trustedCallback = callback }
+                .onSuccess { trustedCallback = callback; com.wdtt.client.lite.NetCallbackStats.registered("trusted") }
         }
         if (trustedSettingsJob?.isActive != true) {
             val lite = com.wdtt.client.lite.LiteSettings(applicationContext)
@@ -396,6 +399,7 @@ class TunnelService : Service() {
         trustedSettingsJob = null
         trustedCallback?.let { cb ->
             runCatching { (connectivityManager ?: getSystemService(ConnectivityManager::class.java))?.unregisterNetworkCallback(cb) }
+            com.wdtt.client.lite.NetCallbackStats.unregistered("trusted")
         }
         trustedCallback = null
     }
@@ -588,6 +592,17 @@ class TunnelService : Service() {
 
     private var lastCapsCheckMs = 0L
 
+    private fun resubscribeNetwork() {
+        networkCallback?.let { cb ->
+            runCatching { connectivityManager?.unregisterNetworkCallback(cb) }
+            com.wdtt.client.lite.NetCallbackStats.unregistered("main")
+        }
+        networkCallback = null
+        setupNetworkCallback()
+        unwatchTrustedWifi()
+        watchTrustedWifi()
+    }
+
     private fun setupNetworkCallback() {
         connectivityManager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
         activeNetworks.clear()
@@ -655,6 +670,7 @@ class TunnelService : Service() {
 
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
                 super.onCapabilitiesChanged(network, networkCapabilities)
+                com.wdtt.client.lite.NetCallbackStats.event("main")
                 if (network !in activeNetworks) return
                 com.wdtt.client.lite.EnergyStats.networkEvents.incrementAndGet()
                 val prev = networkFingerprints[network]
@@ -674,6 +690,7 @@ class TunnelService : Service() {
 
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
                 super.onLinkPropertiesChanged(network, linkProperties)
+                com.wdtt.client.lite.NetCallbackStats.event("main")
                 if (network !in activeNetworks) return
                 checkWifiStopOnTransition()
                 noteUnderlyingNetworkChange()
@@ -688,6 +705,7 @@ class TunnelService : Service() {
             .build()
             
         connectivityManager?.registerNetworkCallback(request, networkCallback!!)
+        com.wdtt.client.lite.NetCallbackStats.registered("main")
         wasOnWifi = isUnderlyingWifiPresent()
     }
 
@@ -1540,7 +1558,9 @@ class TunnelService : Service() {
         bypassJob?.cancel()
         networkCallback?.let {
             connectivityManager?.unregisterNetworkCallback(it)
+            com.wdtt.client.lite.NetCallbackStats.unregistered("main")
         }
+        com.wdtt.client.lite.NetCallbackStats.resubscribe = null
         stopTunnel("система остановила службу VPN")
     }
 

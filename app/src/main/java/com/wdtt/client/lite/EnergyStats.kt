@@ -142,8 +142,10 @@ object EnergyStats {
                 ", событий сети ${networkEvents.getAndSet(0)}" +
                 ", потоков ${s.workers}, ${"%.0f".format(Locale.US, temp)}°C" +
                 memory() +
+                NetCallbackStats.line() +
                 if (top.isEmpty()) "" else "; нити приложения: $top"
         )
+        NetCallbackStats.check(s.screenOn, s.appCpuMs * 100.0 / intervalMs, s.rxBytes + s.txBytes, top.toString())
         AppUpdate.whileConnected(context, s.rxBytes + s.txBytes)
     }
 

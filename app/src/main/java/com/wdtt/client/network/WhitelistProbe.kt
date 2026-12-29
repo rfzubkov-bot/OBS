@@ -315,11 +315,13 @@ object WhitelistProbe {
         }
         val asked = runCatching { cm.requestNetwork(request, callback, 10_000) }.isSuccess
         if (!asked) return@withContext Status.UNKNOWN
+        com.wdtt.client.lite.NetCallbackStats.registered("whitelist")
         try {
             val network = withTimeoutOrNull(11_000) { got.await() } ?: return@withContext Status.UNKNOWN
             probeOn(network)
         } finally {
             runCatching { cm.unregisterNetworkCallback(callback) }
+            com.wdtt.client.lite.NetCallbackStats.unregistered("whitelist")
         }
     }
 

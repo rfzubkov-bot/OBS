@@ -199,6 +199,7 @@ func warpProbe(ctx context.Context, link string) (int64, error) {
 	}
 	defer dev.Close()
 	if !warpConnect(ctx, dev, t, c) {
+		log.Printf("[WARP] Ни один адрес не ответил за отведённое время")
 		return 0, nil
 	}
 	best := t.rttMs.Load()
