@@ -270,7 +270,8 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                StatusLine(state, level, stageView, when {
+                val route by TunnelManager.route.collectAsStateWithLifecycle()
+                StatusLine(state, level, stageView, route = route, problem = when {
                     trustedPause != null -> "Пауза: доверенная сеть «$trustedPause»"
                     reconnecting -> "Переподключение…"
                     running -> linkProblem
@@ -462,7 +463,7 @@ private fun ProfileChip(name: String, value: String?, tone: SubscriptionTone, pi
 }
 
 @Composable
-private fun StatusLine(state: TunnelUiState, level: PowerLevel, stage: com.wdtt.client.lite.StageView?, problem: String?) {
+internal fun StatusLine(state: TunnelUiState, level: PowerLevel, stage: com.wdtt.client.lite.StageView?, route: String = "", problem: String?) {
     val colors = levelColors(level)
     val scheme = MaterialTheme.colorScheme
     val led = when (state) {
@@ -477,6 +478,8 @@ private fun StatusLine(state: TunnelUiState, level: PowerLevel, stage: com.wdtt.
         stage != null -> com.wdtt.client.lite.ConnectionStages.line(stage, whitelist)
         state == TunnelUiState.Off -> problem ?: "Не подключено"
         state == TunnelUiState.Connecting -> problem ?: "Подключение…"
+        // 2.2.70: чем на самом деле идёт трафик — канал VK/MAX или напрямую (WARP, ключ).
+        route.isNotBlank() -> "Подключено · ${if (route.getOrNull(1)?.isUpperCase() == true) route else route.replaceFirstChar { it.lowercase() }}"
         else -> "Подключено"
     }
     // Shown while connecting: which stage out of how many.

@@ -101,10 +101,15 @@ object TunnelManager {
         private set
     /** 2.2.14: чем идёт туннель — «VK Teams», «VK» или «MAX» (для заголовка уведомления). */
     @Volatile var routeVia = "VK Teams"
-        private set
+        private set(v) { field = v; publishRoute() }
     /** 2.2.14: Go-клиент сейчас ходит до сервера напрямую ([МАРШРУТ] Напрямую до сервера). */
     @Volatile var routeDirect = false
-        private set
+        private set(v) { field = v; publishRoute() }
+    /** 2.2.70: путь трафика для строки статуса на главном экране («через VK Teams», «WARP напрямую к Cloudflare»). */
+    val route = MutableStateFlow("")
+    private fun publishRoute() {
+        route.value = NotificationFace.route(null, routeDirect, routeVia)
+    }
     private var lastSavedTrafficMb = 0.0
     private var lastSessionTrafficMb = 0.0
 
@@ -519,7 +524,11 @@ object TunnelManager {
                     .takeIf { com.wdtt.client.lite.ProxyLinks.isProxyLink(it) }
                 bridgeActive = bridgeLink != null
                 val proxyLink = bridgeLink ?: params.connectionPassword.trim().takeIf { com.wdtt.client.lite.ProxyLinks.isProxyLink(it) }
-                val targetHash = if (proxyLink != null && bridgeLink == null) "proxy" else if (activeHashIndex == 0) params.vkHashes else params.secondaryVkHash
+                // 2.2.70: WARP и ключи VLESS/Trojan/SS идут напрямую к своему серверу — канал входа
+                // (VK Teams, аккаунт VK, MAX) им не нужен. Раньше OBS всё равно входил в звонок VK
+                // или MAX и переключал каналы, а клиент эти креды не использовал (журнал 29.12).
+                val directLink = proxyLink != null && bridgeLink == null
+                val targetHash = if (directLink) "proxy" else if (activeHashIndex == 0) params.vkHashes else params.secondaryVkHash
                 
                 // Robust hash parsing: split by comma, newline, or whitespace
                 val teamsMode = params.vkAuthMode.equals(SettingsStore.VK_AUTH_TEAMS, ignoreCase = true) ||
@@ -825,7 +834,10 @@ object TunnelManager {
                 // Только вход через аккаунт VK добывает TURN-креды через WebView заранее.
                 // VK Teams получает креды внутри движка (гость Teams создаёт звонок сам),
                 // поэтому вход в аккаунт и -vk-creds-file ему не нужны.
-                if (maxMode && com.wdtt.client.max.PersonalMax(appContext).needsLogin()) {
+                if (directLink) {
+                    updateLog("direct_link", "[КАНАЛ] Профиль идёт напрямую к своему серверу — канал входа не нужен", 1, false)
+                    advanceConnectionPipeline(ConnectionStep.VK, ConnectionStep.WRAP)
+                } else if (maxMode && com.wdtt.client.max.PersonalMax(appContext).needsLogin()) {
                     // 2.2.65: вход в MAX истёк — не пробуем, сразу следующий канал.
                     val msg = "нужен новый вход в MAX"
                     if (fallBackChannel(appContext, SettingsStore.VK_AUTH_MAX, keepTrying, msg)) return@launch
@@ -833,7 +845,7 @@ object TunnelManager {
                     abortStart(isSwitching, "MAX: $msg")
                     return@launch
                 }
-                if (maxMode) {
+                if (maxMode && !directLink) {
                     try {
                         stats.value = "MAX: вход в звонок…"
                         updateLog("max_auth_start", "[MAX] Получаю TURN звонков MAX…", 5, false)
@@ -858,7 +870,7 @@ object TunnelManager {
                         abortStart(isSwitching, "MAX: $msg")
                         return@launch
                     }
-                } else if (params.vkAuthMode.equals(SettingsStore.VK_AUTH_ACCOUNT, ignoreCase = true)) {
+                } else if (!directLink && params.vkAuthMode.equals(SettingsStore.VK_AUTH_ACCOUNT, ignoreCase = true)) {
                     try {
                         stats.value = "VK: вход в звонок…"
                         updateLog("vk_auth_start", "[VK Auth] Вход в звонок…", 5, false)
@@ -904,6 +916,8 @@ object TunnelManager {
 
                 routeDirect = false
                 routeVia = when {
+                    directLink && proxyLink.orEmpty().trim().lowercase().startsWith("warp://") -> NotificationFace.VIA_WARP
+                    directLink -> NotificationFace.VIA_KEY
                     maxMode -> "MAX"
                     cmd.getOrNull(cmd.indexOf("-vk-auth") + 1) == SettingsStore.VK_AUTH_ACCOUNT -> "VK"
                     else -> "VK Teams"

@@ -61,8 +61,15 @@ object NotificationFace {
     }
 
     /** Как идёт трафик: «Напрямую через сервер», «Через VK Teams», «Через VK», «Через MAX». При белых списках прямой путь закрыт. */
-    fun route(whitelist: Boolean?, direct: Boolean, via: String): String =
-        if (direct && whitelist != true) "Напрямую через сервер" else "Через $via"
+    fun route(whitelist: Boolean?, direct: Boolean, via: String): String = when {
+        // 2.2.70: WARP и ключи VLESS/Trojan/SS не используют канал входа — идут прямо к своему серверу.
+        via == VIA_WARP -> "WARP напрямую к Cloudflare"
+        via == VIA_KEY -> "Напрямую по ключу"
+        direct && whitelist != true -> "Напрямую через сервер"
+        else -> "Через $via"
+    }
+    const val VIA_WARP = "WARP"
+    const val VIA_KEY = "ключ"
 
     /**
      * 2.2.15: первая строка (заголовок) — белые списки: «Работают БС» / «Нет БС»
