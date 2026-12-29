@@ -412,6 +412,10 @@ func WorkerGroup(
 				case <-ctx.Done():
 					return
 				}
+				// 2.2.65: сети нет — ждём её, а не перебираем попытки (net_wait.go).
+				if netDown && !waitRoute(ctx) {
+					return
+				}
 				// Сеть только что сменилась — не переподключаемся, пока она
 				// не устоится: иначе попытки уходят в ещё не готовую сеть.
 				if !waitNetChangeSettled(ctx) {

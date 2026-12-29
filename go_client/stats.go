@@ -48,8 +48,13 @@ func (s *Stats) RunLoop(shutdown <-chan struct{}) {
 					sec.Reset(time.Second)
 				}
 			}
-			if line := burst.sample(now, s.TotalBytesUp.Load(), s.TotalBytesDown.Load()); line != "" {
-				log.Print(line)
+			wasActive := burst.active
+			line := burst.sample(now, s.TotalBytesUp.Load(), s.TotalBytesDown.Load())
+			if burst.active && !wasActive {
+				perStream.begin(now)
+			}
+			if line != "" {
+				log.Print(line + perStream.end(now))
 			}
 		case now := <-ticker.C:
 			active := reportedActive(s.ActiveConnections.Load())

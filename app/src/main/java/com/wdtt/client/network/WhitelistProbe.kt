@@ -164,6 +164,9 @@ object WhitelistProbe {
         appContext = app
         job = scope.launch(Dispatchers.IO) {
             var suspected = false
+            // 2.2.64: одна сорвавшаяся проверка не делает значок серым (qWDTT-Client issue #2).
+            var unknownOnce = false
+            var mobileUnknownOnce = false
             var callLogged = false
             delay(5_000)
             while (isActive) {
@@ -181,21 +184,26 @@ object WhitelistProbe {
                 if (onWifi && isScreenOn(app) && System.currentTimeMillis() - mobileCheckedAtMs >= MOBILE_INTERVAL_MS) {
                     mobileCheckedAtMs = System.currentTimeMillis()
                     val cell = probeCellular(app)
-                    publishMobile(app, cell)
-                    recordDetails(app, cell, "мобильная (проверена с Wi‑Fi)")
+                    val settled = settle(_mobile.value, cell, pendingWhitelist = false, pendingUnknown = mobileUnknownOnce)
+                    mobileUnknownOnce = cell == Status.UNKNOWN && settled == null
+                    if (settled == null) {
+                        // Повтор через CONFIRM_DELAY_MS, а не через 10 минут.
+                        mobileCheckedAtMs = System.currentTimeMillis() - MOBILE_INTERVAL_MS + CONFIRM_DELAY_MS
+                    } else {
+                        publishMobile(app, settled)
+                        recordDetails(app, settled, "мобильная (проверена с Wi‑Fi)")
+                    }
                 } else if (!onWifi && _mobile.value != Status.UNKNOWN) {
                     _mobile.value = Status.UNKNOWN
                 }
-                val next = when (raw) {
-                    Status.WHITELIST -> if (suspected) Status.WHITELIST else null
-                    else -> raw
-                }
+                val next = settle(_status.value, raw, pendingWhitelist = suspected, pendingUnknown = unknownOnce)
                 suspected = raw == Status.WHITELIST && next == null
+                unknownOnce = raw == Status.UNKNOWN && next == null
                 if (next != null) publish(app, next)
                 if (next != null && !onWifi) recordDetails(app, next, "мобильная", rawHits)
                 else if (next != null && _mobile.value == Status.UNKNOWN) recordDetails(app, next, "Wi‑Fi", rawHits)
                 val wait = when {
-                    suspected -> CONFIRM_DELAY_MS
+                    suspected || unknownOnce || mobileUnknownOnce -> CONFIRM_DELAY_MS
                     BlockedOnly.applied && isScreenOn(app) -> INTERVAL_BLOCKED_ONLY_MS
                     BlockedOnly.applied -> INTERVAL_BLOCKED_ONLY_SCREEN_OFF_MS
                     isScreenOn(app) && !onWifi -> INTERVAL_CELL_SCREEN_ON_MS
@@ -260,6 +268,17 @@ object WhitelistProbe {
             // Прямой путь до сервера: при белых списках выключен, после снятия — снова пробуем.
             runCatching { TunnelManager.noteWhitelist(next == Status.WHITELIST) }
         }
+    }
+
+    /**
+     * Что показать после проверки; null — пока не менять, перепроверить через CONFIRM_DELAY_MS.
+     * Белые списки — только со второго подтверждения; «неизвестно» вместо уже известного
+     * состояния — только после второй неудачи подряд (один сбой сети не делает значок серым).
+     */
+    internal fun settle(current: Status, raw: Status, pendingWhitelist: Boolean, pendingUnknown: Boolean): Status? = when (raw) {
+        Status.WHITELIST -> if (pendingWhitelist) Status.WHITELIST else null
+        Status.UNKNOWN -> if (current != Status.UNKNOWN && !pendingUnknown) null else Status.UNKNOWN
+        else -> raw
     }
 
     private fun publishMobile(context: Context, next: Status) {

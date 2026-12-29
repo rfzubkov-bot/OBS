@@ -74,7 +74,18 @@ const (
 	// быстрая проверка (и не меньше massSilenceMin потоков).
 	massSilenceShare = 0.7
 	massSilenceMin   = 3
+
+	// 2.2.64 (идея из MRTT): поток шлёт данные, а от сервера по нему ничего не
+	// приходит suspectAfter — проверяем его сразу, не дожидаясь такта keepalive
+	// (до 5 с). Если в это время соседние потоки отвечают, сеть в порядке и
+	// карантин наступает через suspectSlowAfter, а не через slowAfter. Раньше
+	// мёртвый поток получал свою долю трафика до 8 с — видео вставало.
+	suspectAfter     = 2 * time.Second
+	suspectSlowAfter = 1500 * time.Millisecond
 )
+
+// lastPongAny — unix ms последнего ответа на keepalive любого потока.
+var lastPongAny atomic.Int64
 
 // fastCheckUntil — до какого момента действует быстрая проверка (unix ms);
 // fastCheckEpoch растёт с каждым запуском — потоки по нему шлют keepalive сразу.
@@ -123,6 +134,27 @@ type sessionLiveness struct {
 	// txUnanswered — unix ms первого отправленного пакета, после которого от
 	// сервера ничего не пришло; 0 — ответ был. Только прямые потоки (2.2.9).
 	txUnanswered atomic.Int64
+	// dataTx — unix ms первого пакета, ушедшего после последнего входящего; 0 — ответ был.
+	dataTx atomic.Int64
+	// rxBytes — сколько байт данных пришло по потоку (2.2.64, скорость на поток в журнале).
+	rxBytes atomic.Int64
+}
+
+// noteDataTx — пакет ушёл по потоку (любому, не только прямому).
+func (l *sessionLiveness) noteDataTx(now time.Time) { l.dataTx.CompareAndSwap(0, now.UnixMilli()) }
+
+// suspect — поток шлёт, но не получает дольше suspectAfter.
+func (l *sessionLiveness) suspect(now time.Time) bool {
+	tx := l.dataTx.Load()
+	return tx != 0 && now.Sub(time.UnixMilli(tx)) >= suspectAfter &&
+		now.Sub(time.UnixMilli(l.lastRx.Load())) >= suspectAfter
+}
+
+// peersAnswering — другой поток ответил на keepalive недавно (после последнего
+// входящего этого потока): сеть жива, молчит именно этот поток.
+func (l *sessionLiveness) peersAnswering(now time.Time) bool {
+	any := lastPongAny.Load()
+	return any > l.lastRx.Load() && now.Sub(time.UnixMilli(any)) < suspectAfter
 }
 
 // noteTx — пакет ушёл серверу (прямой поток).
@@ -158,6 +190,7 @@ func newSessionLivenessShared(now time.Time, pongSeen *atomic.Bool) *sessionLive
 func (l *sessionLiveness) noteRx(now time.Time) {
 	l.lastRx.Store(now.UnixMilli())
 	l.txUnanswered.Store(0)
+	l.dataTx.Store(0)
 }
 
 // notePong — пришёл ответ на keepalive.
@@ -165,6 +198,7 @@ func (l *sessionLiveness) notePong(now time.Time) {
 	l.pongSeen.Store(true)
 	l.pongs.Add(1)
 	l.noteRx(now)
+	lastPongAny.Store(now.UnixMilli())
 	l.unansweredSince.Store(0)
 	if sent := l.kaSentAt.Swap(0); sent > 0 {
 		rtt := time.Duration(now.UnixNano() - sent)
@@ -276,7 +310,17 @@ func (p *livenessPlanner) step(now time.Time, sleeping bool) livenessStep {
 			st.slow = pongs-p.slowPongs < slowExitPongs
 		}
 	} else {
-		st.slow = p.l.pongSeen.Load() && st.unanswered > slowLimit
+		limit := slowLimit
+		if !sleeping && p.l.pongSeen.Load() && p.l.suspect(now) {
+			// Проверить сразу (не чаще keepaliveRetryAfter).
+			if now.Sub(p.lastKeepalive) >= keepaliveRetryAfter && st.unanswered == 0 {
+				p.nextKeepalive = now
+			}
+			if p.l.peersAnswering(now) {
+				limit = suspectSlowAfter
+			}
+		}
+		st.slow = p.l.pongSeen.Load() && st.unanswered > limit
 		if st.slow {
 			// Только что попал в карантин: проверять часто, чтобы вернуть сразу.
 			p.nextKeepalive = now

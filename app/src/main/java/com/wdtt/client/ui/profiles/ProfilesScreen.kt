@@ -395,7 +395,7 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
             ping = if (running && isActive) ping else 0L,
             onDismiss = { detailsId = null },
             onMakeActive = {
-                scope.launch {
+                if (!com.wdtt.client.lite.WarpGuard.refuse(context, p)) scope.launch {
                     store.applyProfile(context, p.id)
                     detailsId = null
                     // 2.2.17: VPN включён — сразу на выбранный профиль.

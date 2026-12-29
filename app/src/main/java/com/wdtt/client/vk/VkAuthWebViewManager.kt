@@ -738,6 +738,13 @@ object VkAuthWebViewManager {
             com.wdtt.client.lite.RawLog.add("[VK Auth] TURN звонка получены недавно — беру их, заново в звонок не вхожу")
             return it
         }
+        // 2.2.65: OBS не на экране и у оператора белые списки — вход в звонок обычно не удаётся
+        // за 45 с (журналы «Нидерланды» 29.12), туннель всё это время лежал. Сразу VK Teams,
+        // аккаунт VK — когда OBS откроют (настройка не меняется).
+        if (!MainActivity.isForeground && com.wdtt.client.WhitelistProbe.status.value == com.wdtt.client.WhitelistProbe.Status.WHITELIST) {
+            com.wdtt.client.lite.RawLog.add("[VK Auth] OBS не на экране, белые списки — вход в звонок не жду, сначала VK Teams")
+            throw BackgroundJoinTimeout()
+        }
         val out = linkedMapOf<String, VkTurnCreds>()
         var lastError: Throwable? = null
         for (hash in hashes.distinct()) {

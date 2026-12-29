@@ -13,11 +13,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cbeuw/connutil"
 	"github.com/pion/dtls/v3"
 	"github.com/pion/dtls/v3/pkg/crypto/selfsign"
 	"github.com/pion/logging"
-	"github.com/pion/transport/v4/stdnet"
+	"github.com/pion/transport/v5/stdnet"
 	"github.com/pion/turn/v5"
 )
 
@@ -292,7 +291,7 @@ func RunSession(
 		log.Printf("[ВОРКЕР #%d] [ПРЯМОЙ] Без DTLS, только RTP-obfs AEAD ✓", sessionID)
 	} else {
 		// ─── Классический режим: DTLS поверх RTP-obfs (обратная совместимость) ───
-		pipeA, pipeB := connutil.AsyncPacketPipe()
+		pipeA, pipeB := newLossyPipe(lossyPipeLimit)
 		defer pipeA.Close()
 		defer pipeB.Close()
 
@@ -710,8 +709,12 @@ func RunSession(
 			}
 			_, writeErr := activeConn.Write(pkt)
 			putPktBuf(pkt)
-			if writeErr == nil && tp.Direct {
-				liveness.noteTx(time.Now())
+			if writeErr == nil {
+				now := time.Now()
+				liveness.noteDataTx(now)
+				if tp.Direct {
+					liveness.noteTx(now)
+				}
 			}
 			if writeErr != nil {
 				// Отдельно не печатаем: та же ошибка придёт в журнал как
@@ -764,6 +767,7 @@ func RunSession(
 				continue
 			}
 			liveness.noteRx(time.Now())
+			liveness.rxBytes.Add(int64(n))
 
 			if atomic.CompareAndSwapUint32(&firstWireRead, 0, 1) {
 				log.Printf("[ВОРКЕР #%d] [ДЕБАГ] Получен ПЕРВЫЙ пакет из соединения (%d байт)", sessionID, n)
@@ -865,7 +869,7 @@ func RunPing(
 	}
 	defer relay.Close()
 
-	pipeA, pipeB := connutil.AsyncPacketPipe()
+	pipeA, pipeB := newLossyPipe(lossyPipeLimit)
 	defer pipeA.Close()
 	defer pipeB.Close()
 

@@ -38,16 +38,25 @@ class PersonalMax(context: Context) {
 
     fun bound(): Boolean = runCatching { load() != null }.getOrDefault(false)
 
+    /**
+     * 2.2.65: MAX отклонил сессию (вход истёк) — канал не пробовать, пока пользователь не
+     * войдёт заново (журналы «Нидерланды» 29.12: каждое подключение — лишняя неудача MAX).
+     */
+    fun needsLogin(): Boolean = values.getBoolean("needs_login", false)
+
+    fun markNeedsLogin() { values.edit().putBoolean("needs_login", true).apply() }
+
     fun group(): String? = runCatching { load()?.optString("group_id")?.takeIf(String::isNotBlank) }.getOrNull()
 
     suspend fun bind(account: JSONObject) = mutex.withLock {
         require(account.getString("group_id").matches(Regex("-?[0-9]{1,63}")))
         save(account)
+        values.edit().remove("needs_login").apply()
         RawLog.add("[MAX] Аккаунт MAX привязан (группа для звонка выбрана)")
     }
 
     fun unbind() {
-        values.edit().remove("session").apply()
+        values.edit().remove("session").remove("needs_login").apply()
         RawLog.add("[MAX] Аккаунт MAX отвязан")
     }
 

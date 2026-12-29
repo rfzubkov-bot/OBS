@@ -403,7 +403,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
             activeId = profileId,
             onPick = { p ->
                 pickOpen = false
-                if (p.id != profileId) scope.launch {
+                if (p.id != profileId && !com.wdtt.client.lite.WarpGuard.refuse(context, p)) scope.launch {
                     profilesStore.applyProfile(context, p.id)
                     com.wdtt.client.TunnelControl.applyNow(context, "Профиль: ${p.name}")
                 }

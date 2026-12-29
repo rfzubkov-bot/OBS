@@ -38,6 +38,10 @@ object ChannelFallback {
     @Synchronized
     fun reset() { override = null; tried.clear() }
 
+    /** 2.2.65: ошибка MAX означает, что нужен новый вход (сессия отклонена или потеряна). */
+    fun maxLoginExpired(message: String): Boolean =
+        message.contains("Войдите в MAX") || message.contains("Привяжите MAX")
+
     /**
      * Следующий канал после [failed]: по кругу от него, кроме уже не сработавших
      * и недоступных ([available]); null — пробовать больше нечего.
@@ -62,7 +66,7 @@ object ChannelFallback {
     /** Доступен ли канал на этом телефоне: вход в аккаунт VK есть, MAX привязан. */
     fun available(context: Context, mode: String, vkSignedIn: Boolean): Boolean = when (mode) {
         SettingsStore.VK_AUTH_ACCOUNT -> vkSignedIn || com.wdtt.client.vkauth.VkAccounts.hasBackup(context)
-        SettingsStore.VK_AUTH_MAX -> com.wdtt.client.max.PersonalMax(context).bound()
+        SettingsStore.VK_AUTH_MAX -> com.wdtt.client.max.PersonalMax(context).let { it.bound() && !it.needsLogin() }
         else -> true
     }
 }

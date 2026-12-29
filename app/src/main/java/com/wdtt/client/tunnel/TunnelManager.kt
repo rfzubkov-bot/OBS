@@ -825,6 +825,14 @@ object TunnelManager {
                 // Только вход через аккаунт VK добывает TURN-креды через WebView заранее.
                 // VK Teams получает креды внутри движка (гость Teams создаёт звонок сам),
                 // поэтому вход в аккаунт и -vk-creds-file ему не нужны.
+                if (maxMode && com.wdtt.client.max.PersonalMax(appContext).needsLogin()) {
+                    // 2.2.65: вход в MAX истёк — не пробуем, сразу следующий канал.
+                    val msg = "нужен новый вход в MAX"
+                    if (fallBackChannel(appContext, SettingsStore.VK_AUTH_MAX, keepTrying, msg)) return@launch
+                    updateLog("max_auth_fail", "[MAX] Войдите в MAX заново или выберите другой канал", 99, true)
+                    abortStart(isSwitching, "MAX: $msg")
+                    return@launch
+                }
                 if (maxMode) {
                     try {
                         stats.value = "MAX: вход в звонок…"
@@ -841,6 +849,10 @@ object TunnelManager {
                         throw e
                     } catch (e: Exception) {
                         val msg = e.message ?: e::class.java.simpleName
+                        if (com.wdtt.client.lite.ChannelFallback.maxLoginExpired(msg)) {
+                            com.wdtt.client.max.PersonalMax(appContext).markNeedsLogin()
+                            updateLog("max_login_expired", "[MAX] Вход в MAX истёк — MAX не пробую, пока не войдёте заново (Настройки → «Вход в звонок»)", 1, false)
+                        }
                         if (fallBackChannel(appContext, SettingsStore.VK_AUTH_MAX, keepTrying, msg)) return@launch
                         updateLog("max_auth_fail", "[MAX] Не удалось получить TURN MAX: $msg", 99, true)
                         abortStart(isSwitching, "MAX: $msg")

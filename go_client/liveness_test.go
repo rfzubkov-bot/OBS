@@ -212,3 +212,36 @@ func TestLivenessScreenOffKeepalivesBatched(t *testing.T) {
 		}
 	}
 }
+
+// 2.2.64: поток шлёт данные, но перестал получать, а соседи отвечают —
+// карантин за ~4 с, не дожидаясь такта keepalive (раньше до 8 с).
+func TestLivenessSuspectStreamQuarantinedFast(t *testing.T) {
+	s := newSimShared(t, new(atomic.Bool))
+	s.run(11*time.Second, false, true) // последний keepalive с ответом на 10-й секунде
+	start := s.now
+	for i := 1; i <= 8; i++ {
+		s.now = s.now.Add(livenessTick)
+		s.l.noteDataTx(s.now)              // приложение шлёт
+		lastPongAny.Store(s.now.UnixMilli()) // соседние потоки отвечают
+		st := s.p.step(s.now, false)
+		if st.sendKeepalive {
+			s.l.noteKeepaliveSent(s.now) // ответа нет
+		}
+		if st.slow {
+			if d := s.now.Sub(start); d > 5*time.Second {
+				t.Fatalf("карантин через %v, ждали ≤ 5 с", d)
+			}
+			return
+		}
+	}
+	t.Fatal("молчащий поток не ушёл в карантин за 8 с")
+}
+
+// Без исходящих данных лишних проверок нет.
+func TestLivenessNoSuspectWithoutTx(t *testing.T) {
+	s := newSimShared(t, new(atomic.Bool))
+	s.run(30*time.Second, false, true)
+	if got := s.keepalivesBetween(0, 30*time.Second); got != 6 {
+		t.Fatalf("%d keepalive за 30 с, ждали 6", got)
+	}
+}
