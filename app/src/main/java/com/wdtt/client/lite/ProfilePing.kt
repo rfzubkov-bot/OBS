@@ -78,9 +78,49 @@ object ProfilePing {
         }
     }
 
+    private const val WARP_TURN_TIMEOUT_MS = 90_000L
+
+    /**
+     * 2.2.67, опыт: WARP через relay VK Teams (UDP и TCP до TURN), пинги внутри туннеля
+     * 28–1240 байт. Только журнал: строки «WARP_TURN …» → «[WARP через VK]». Не чаще раза
+     * в 10 минут — каждый запуск регистрирует гостя VK Teams.
+     */
+    @Volatile private var warpTurnAt = 0L
+    private val experimentScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
+    private suspend fun warpTurnExperiment(context: Context, link: String) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        if (now - warpTurnAt < 10 * 60_000L) return@withContext
+        warpTurnAt = now
+        val libs = context.applicationInfo.nativeLibraryDir
+        val process = runCatching {
+            ProcessBuilder("$libs/libclient.so", "-warp-turn-probe", "-proxy-link", link.trim())
+                .directory(context.filesDir)
+                .redirectErrorStream(true)
+                .apply { environment()["LD_LIBRARY_PATH"] = libs }
+                .start()
+        }.getOrNull() ?: return@withContext
+        try {
+            coroutineScope {
+                val killer = launch { delay(WARP_TURN_TIMEOUT_MS); process.destroyForcibly() }
+                runCatching {
+                    process.inputStream.bufferedReader().useLines { lines ->
+                        lines.filter { it.startsWith("WARP_TURN ") }
+                            .forEach { RawLog.add("[WARP через VK] " + it.removePrefix("WARP_TURN ")) }
+                    }
+                }
+                killer.cancel()
+            }
+        } finally {
+            process.destroyForcibly()
+        }
+    }
+
     /** Every profile at once (8 in parallel); id → ms, or null when it did not answer. */
     suspend fun measureAll(context: Context, profiles: List<ConnectionProfile>, onEach: (String, Long?) -> Unit): Map<String, Long?> = coroutineScope {
         val gate = Semaphore(8)
+        // Опыт идёт рядом с пингом и не задерживает результат на экране.
+        profiles.firstOrNull { it.isWarp }?.let { w -> experimentScope.launch { runCatching { warpTurnExperiment(context.applicationContext, w.password) } } }
         profiles.map { p ->
             async {
                 val ms = gate.withPermit { if (p.isWarp) measureWarp(context, p.password) else measure(p) }

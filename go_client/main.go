@@ -274,6 +274,7 @@ func main() {
 	apiKey := flag.String("api-key", "", "rawtun: ключ входа в прокси API (заголовок X-Obs-Key); без него чужие приложения получают 403")
 	proxyBridge := flag.Bool("proxy-bridge", false, "с -proxy-link: ключ подключается к своему серверу через туннель WDTT (мост VLESS↔WDTT)")
 	warpPing := flag.Bool("warp-ping", false, "с -proxy-link warp://: измерить пинг WARP и выйти")
+	warpTurnProbeFlag := flag.Bool("warp-turn-probe", false, "с -proxy-link warp://: опыт WARP через relay VK Teams и выйти")
 	proxyLink := flag.String("proxy-link", "", "ключ vless:// vmess:// trojan:// ss:// — работа через Xray вместо VK (TUN fd как в -mode rawtun)")
 	tunFdSock := flag.String("tun-fd-sock", "", "unix-сокет для получения TUN fd от Android (только -mode rawtun)")
 	diagOnly := flag.Bool("diag", false, "проверить соединение через VK (TURN, сервер, пароль, порты, MTU) и выйти")
@@ -307,6 +308,12 @@ func main() {
 	// 2.2.66: проверка пинга WARP — до ветки -proxy-link. Раньше она стояла после неё, и с
 	// -proxy-link warp:// клиент запускал обычное подключение WARP и ждал VPN-интерфейс:
 	// «Проверить пинг профилей» для WARP всегда давал «нет ответа» (с 2.2.62).
+	if *warpTurnProbeFlag {
+		probeCtx, stop := context.WithTimeout(ctx, 80*time.Second)
+		warpTurnProbe(probeCtx, *proxyLink)
+		stop()
+		return
+	}
 	if *warpPing {
 		pingCtx, stop := context.WithTimeout(ctx, 20*time.Second)
 		ms, err := warpProbe(pingCtx, *proxyLink)
