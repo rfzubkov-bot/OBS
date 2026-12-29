@@ -1,5 +1,6 @@
 package com.wdtt.client.ui
 
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.animation.AnimatedContent
 import kotlinx.coroutines.launch
 import androidx.compose.animation.fadeIn
@@ -52,7 +53,11 @@ fun AppRoot(settingsStore: SettingsStore) {
     }
     val lite = androidx.compose.runtime.remember { com.wdtt.client.lite.LiteSettings(context) }
     val glassOn by lite.liquidGlass.collectAsState(true)
-    val glassLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    // 2.2.66: слой стекла пересоздаётся при уходе в фон — старый со снимком экрана освобождается.
+    // Пустой слой памяти не держит; графика в фоне (98–153 МБ в журналах 29.12) — в основном он.
+    val lifecycleState by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val visible = lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    val glassLayer = androidx.compose.runtime.key(visible) { androidx.compose.ui.graphics.rememberGraphicsLayer() }
     val backdrop = androidx.compose.runtime.remember(glassLayer) { com.wdtt.client.ui.components.surface.GlassBackdrop(glassLayer) }
         .takeIf { glassOn && com.wdtt.client.ui.components.surface.LiquidGlass.supported }
     val hapticsOn by lite.haptics.collectAsState(true)

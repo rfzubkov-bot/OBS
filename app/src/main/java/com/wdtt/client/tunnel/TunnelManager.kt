@@ -2513,6 +2513,8 @@ object TunnelManager {
      * (an original WDTT install), so the profile goes over WireGuard for a day and the
      * tunnel restarts. Other keys (RAW only): reconnect.
      */
+    private val NO_RAW_RETRY_MS = 3600_000L
+
     private fun handleNoRawConfig() {
         val ctx = lastContext?.get()?.applicationContext ?: return
         scope.launch {
@@ -2520,9 +2522,12 @@ object TunnelManager {
             val id = settings.currentProfileId.first()
             val profile = if (id.isBlank()) null else ProfilesStore(ctx).getProfileOnce(id)
             if (profile != null && profile.isObs && !profile.isProxy) {
-                com.wdtt.client.lite.LiteSettings(ctx).markNoRaw(id, System.currentTimeMillis() + 24 * 3600_000L)
-                updateLog("no_raw", "[RAW] Сервер не поддерживает RAW — подключаю этот профиль через WireGuard", 1, false)
-                com.wdtt.client.lite.RawLog.add("[RAW] no RAW config: profile ${profile.name} -> WireGuard for 24 h")
+                // 2.2.66: на час, не на сутки. Настройки RAW не приходят и при плохой сети (белые
+                // списки, слабый сигнал), а не только у сервера без RAW; на сутки профиль застревал
+                // в старом режиме WireGuard с обрывами (HONOR, журналы 29.12).
+                com.wdtt.client.lite.LiteSettings(ctx).markNoRaw(id, System.currentTimeMillis() + NO_RAW_RETRY_MS)
+                updateLog("no_raw", "[RAW] Сервер не прислал настройки RAW за 50 с — час подключаю этот профиль через WireGuard", 1, false)
+                com.wdtt.client.lite.RawLog.add("[RAW] no RAW config: profile ${profile.name} -> WireGuard for 1 h")
                 withContext(Dispatchers.Main) { TunnelControl.restart(ctx) }
             } else {
                 updateLog("no_raw", "[RAW] Сервер не прислал настройки — переподключаюсь", 1, false)

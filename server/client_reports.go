@@ -212,6 +212,10 @@ func reportsOverview(now time.Time) string {
 	dbMutex.Unlock()
 	sort.Strings(silent)
 	out.WriteString(strings.Join(silent, ""))
+	if lines := staleAppLines(now); len(lines) > 0 {
+		out.WriteString("\n===== Не обновляются =====\n")
+		out.WriteString(strings.Join(lines, ""))
+	}
 
 	out.WriteString("\n===== Отказы сервера =====\n")
 	if data, err := os.ReadFile(rejectsFile()); err == nil && len(data) > 0 {

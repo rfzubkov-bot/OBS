@@ -405,13 +405,14 @@ func RunSession(
 		}
 
 		dtlsCfg := &dtls.Config{
-			Certificates:          []tls.Certificate{cert},
-			InsecureSkipVerify:    true,
-			ExtendedMasterSecret:  dtls.RequireExtendedMasterSecret,
-			CipherSuites:          []dtls.CipherSuiteID{dtls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256},
-			ConnectionIDGenerator: dtls.OnlySendCIDGenerator(),
-			MTU:                   1100,
-			FlightInterval:        dtlsFlightInterval,
+			Certificates:           []tls.Certificate{cert},
+			InsecureSkipVerify:     true,
+			ExtendedMasterSecret:   dtls.RequireExtendedMasterSecret,
+			ReplayProtectionWindow: dtlsReplayWindow,
+			CipherSuites:           []dtls.CipherSuiteID{dtls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256},
+			ConnectionIDGenerator:  dtls.OnlySendCIDGenerator(),
+			MTU:                    1100,
+			FlightInterval:         dtlsFlightInterval,
 			// No ServerName (SNI) — less detectable by DPI
 		}
 
@@ -951,13 +952,14 @@ func RunPing(
 	}
 
 	dtlsCfg := &dtls.Config{
-		Certificates:          []tls.Certificate{cert},
-		InsecureSkipVerify:    true,
-		ExtendedMasterSecret:  dtls.RequireExtendedMasterSecret,
-		CipherSuites:          []dtls.CipherSuiteID{dtls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256},
-		ConnectionIDGenerator: dtls.OnlySendCIDGenerator(),
-		MTU:                   1100,
-		FlightInterval:        dtlsFlightInterval,
+		Certificates:           []tls.Certificate{cert},
+		InsecureSkipVerify:     true,
+		ExtendedMasterSecret:   dtls.RequireExtendedMasterSecret,
+		ReplayProtectionWindow: dtlsReplayWindow,
+		CipherSuites:           []dtls.CipherSuiteID{dtls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256},
+		ConnectionIDGenerator:  dtls.OnlySendCIDGenerator(),
+		MTU:                    1100,
+		FlightInterval:         dtlsFlightInterval,
 	}
 
 	dtlsConn, err := dtls.Client(pipeB, peer, dtlsCfg)

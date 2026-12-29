@@ -16,11 +16,13 @@ import (
 // Kept next to passwords.json in its own file, so the database format stays as is.
 
 type deviceInfo struct {
-	Name     string `json:"name,omitempty"`
+	Name string `json:"name,omitempty"`
 	// Custom — the name the owner gave the device; shown instead of the model.
-	Custom   string `json:"custom,omitempty"`
-	App      string `json:"app,omitempty"`
-	LastSeen int64  `json:"last_seen,omitempty"`
+	Custom string `json:"custom,omitempty"`
+	App    string `json:"app,omitempty"`
+	// AppSince — когда устройство перешло на версию App (для отметки «не обновляется»).
+	AppSince int64 `json:"app_since,omitempty"`
+	LastSeen int64 `json:"last_seen,omitempty"`
 }
 
 var deviceInfos = struct {
@@ -79,7 +81,7 @@ func noteDeviceInfo(id, name, app string) {
 		d.Name, deviceInfos.dirty = name, true
 	}
 	if app != "" && d.App != app {
-		d.App, deviceInfos.dirty = app, true
+		d.App, d.AppSince, deviceInfos.dirty = app, time.Now().Unix(), true
 	}
 	d.LastSeen = time.Now().Unix()
 	deviceInfos.dirty = true

@@ -321,8 +321,12 @@ object EnergyStats {
             .filter { it.name.toIntOrNull() != null }
             .filter { dir -> runCatching { File(dir, "cmdline").readText() }.getOrDefault("").contains("libclient.so") }
             .sumOf { dir -> rssKb(runCatching { File(dir, "status").readText() }.getOrDefault("")) } / 1024
-        "; память: приложение ${info.totalPss / 1024} МБ (Java ${part("java-heap")}, native ${part("native-heap")}, " +
-            "код ${part("code")}, графика ${part("graphics")}, прочее ${part("private-other") + part("system")}), клиент $client МБ"
+        // 2.2.66: занятая куча Java отдельно от выделенной — растущая занятая между точками = утечка
+        // (S931B: Java 166 МБ, журналы 29.12), выделенная без роста занятой — просто не сжата.
+        val rt = Runtime.getRuntime()
+        val usedHeap = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024)
+        "; память: приложение ${info.totalPss / 1024} МБ (Java ${part("java-heap")}, занято в куче $usedHeap из ${rt.maxMemory() / (1024 * 1024)}, " +
+            "native ${part("native-heap")}, код ${part("code")}, графика ${part("graphics")}, прочее ${part("private-other") + part("system")}), клиент $client МБ"
     }.getOrDefault("")
 
     /** VmRSS из /proc/<pid>/status, КБ. */

@@ -304,6 +304,19 @@ func main() {
 		}
 	}
 	setupGlobalResolver(*goDNS, parseDNSFallback(*dnsFallback))
+	// 2.2.66: проверка пинга WARP — до ветки -proxy-link. Раньше она стояла после неё, и с
+	// -proxy-link warp:// клиент запускал обычное подключение WARP и ждал VPN-интерфейс:
+	// «Проверить пинг профилей» для WARP всегда давал «нет ответа» (с 2.2.62).
+	if *warpPing {
+		pingCtx, stop := context.WithTimeout(ctx, 20*time.Second)
+		ms, err := warpProbe(pingCtx, *proxyLink)
+		stop()
+		if err != nil {
+			log.Printf("[WARP] Ошибка профиля: %v", err)
+		}
+		fmt.Printf("WARP_PING %d\n", ms)
+		return
+	}
 	if strings.TrimSpace(*proxyLink) != "" {
 		if !*proxyBridge {
 			if isWarpLink(*proxyLink) {
@@ -333,16 +346,6 @@ func main() {
 	activeVkAuthMode := setVkAuthMode(*vkAuthMode)
 	activeVkAnonPath := setVkAnonPath(*vkAnonPath)
 
-	if *warpPing {
-		pingCtx, stop := context.WithTimeout(ctx, 20*time.Second)
-		ms, err := warpProbe(pingCtx, *proxyLink)
-		stop()
-		if err != nil {
-			log.Printf("[WARP] Ошибка профиля: %v", err)
-		}
-		fmt.Printf("WARP_PING %d\n", ms)
-		return
-	}
 
 	if err := loadVkCredsFile(*vkCredsFile); err != nil {
 		log.Fatalf("[КЛИЕНТ] Ошибка чтения vk-creds-file: %v", err)

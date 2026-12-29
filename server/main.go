@@ -216,7 +216,10 @@ func main() {
 		log.Fatalf("[WRAP] %v", err)
 	}
 
-	listener, err := dtls.NewListenerWithOptions(wrapListener, dtls.WithCertificates(cert), dtls.WithExtendedMasterSecret(dtls.RequireExtendedMasterSecret), dtls.WithCipherSuites(dtls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256), dtls.WithConnectionIDGenerator(dtls.RandomCIDGenerator(8)), dtls.WithMTU(1100))
+	listener, err := dtls.NewListenerWithOptions(wrapListener, dtls.WithCertificates(cert), dtls.WithExtendedMasterSecret(dtls.RequireExtendedMasterSecret), dtls.WithCipherSuites(dtls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256), dtls.WithConnectionIDGenerator(dtls.RandomCIDGenerator(8)), dtls.WithMTU(1100),
+		// Окно защиты от повторов 1024 вместо 64: записи клиента через разные relay VK
+		// приходят вперемешку, опоздавшие больше чем на 64 выбрасывались как повтор.
+		dtls.WithReplayProtectionWindow(1024))
 	if err != nil {
 		log.Fatalf("[DTLS] %v", err)
 	}

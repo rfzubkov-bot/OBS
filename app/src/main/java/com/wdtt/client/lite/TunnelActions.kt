@@ -106,7 +106,15 @@ object TunnelActions {
         val lite = LiteSettings(context)
         // A server without RAW (seen as "no RAW config"): WireGuard for a day.
         val noRaw = obs && lite.noRawUntil(profileId) > System.currentTimeMillis()
-        val raw = !obs || (lite.obsRaw.first() && !noRaw)
+        val rawSetting = lite.obsRaw.first()
+        val raw = !obs || (rawSetting && !noRaw)
+        // 2.2.66: в журнал — почему ключ OBS идёт через WireGuard (журналы «Нидерланды» 29.12:
+        // HONOR все запуски в старом режиме, причина по журналу не видна).
+        if (!raw) RawLog.add(
+            "[RAW] Профиль идёт через WireGuard: " +
+                if (!rawSetting) "режим RAW выключен в настройках"
+                else "сервер недавно не прислал настройки RAW — повтор RAW после ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).format(java.util.Date(lite.noRawUntil(profileId)))}",
+        )
         settings.saveConnectionMode(if (raw) SettingsStore.CONNECTION_MODE_RAWTUN else SettingsStore.CONNECTION_MODE_VPN)
         // Ports from the key itself: raw= / direct= when the link has them; otherwise
         // OBS servers have RAW three above the main port (56000 → 56003, a separate
