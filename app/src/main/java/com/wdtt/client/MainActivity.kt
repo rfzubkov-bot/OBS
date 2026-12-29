@@ -88,9 +88,7 @@ class MainActivity : ComponentActivity() {
             }
             AppShortcuts.ACTION_STOP_TUNNEL -> TunnelControl.stop(applicationContext, "ярлык «Отключить»")
             Intent.ACTION_VIEW -> intent.data?.let { pendingFileUri.value = it }
-            com.wdtt.client.lite.FailureReport.ACTION_SHARE_LOGS -> lifecycleScope.launch {
-                runCatching { com.wdtt.client.servers.DeployLogExport.share(this@MainActivity) }
-            }
+            com.wdtt.client.lite.FailureReport.ACTION_SHARE_LOGS -> com.wdtt.client.servers.DeployLogExport.launchShare(this)
         }
     }
 

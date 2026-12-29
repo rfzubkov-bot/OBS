@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import com.wdtt.client.lite.RawLog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -74,10 +75,20 @@ object DeployLogExport {
         val s = stamp()
         // 2.2.26: одни метки адресов во всех файлах выгрузки.
         val hide = addresses(context)
+        // 2.2.68: сбой одной части не срывает всю выгрузку — вместо неё файл с причиной.
+        fun failed(what: String, e: Throwable) = "Не удалось собрать $what: ${e.javaClass.simpleName}: ${e.message.orEmpty()}"
+        val log = runCatching { build(context, hide) }.getOrElse { e ->
+            failed("журнал приложения", e) + "\n\n" + hide.apply(RawLog.fullText().takeLast(2_000_000))
+        }
+        val energy = runCatching { com.wdtt.client.lite.EnergyStats.csvReadable(context) }.getOrElse { failed("энергопотребление", it) }
+        val servers = runCatching { serverJournals(context, s, hide) }
+            .getOrElse { listOf(Triple("OBS-server-$s.txt", "text/plain", failed("журнал сервера", it))) }
+        val users = runCatching { userReports(context, s, hide) }
+            .getOrElse { listOf(Triple("OBS-users-$s.txt", "text/plain", failed("отчёты пользователей", it))) }
         return listOf(
-            Triple("OBS-log-$s.txt", "text/plain", build(context, hide)),
-            Triple("OBS-energy-$s.csv", "text/csv", com.wdtt.client.lite.EnergyStats.csvReadable(context)),
-        ) + serverJournals(context, s, hide) + userReports(context, s, hide)
+            Triple("OBS-log-$s.txt", "text/plain", log),
+            Triple("OBS-energy-$s.csv", "text/csv", energy),
+        ) + servers + users
     }
 
     /**
@@ -154,6 +165,33 @@ object DeployLogExport {
                 }
             }
             "Загрузки: " + saved.joinToString(", ")
+        }
+    }
+
+    /**
+     * 2.2.68: выгрузка в области приложения, а не экрана — закрытое окно журналов её
+     * больше не прерывает («Не удалось» после ухода с экрана). Ошибка — с причиной и в журнал.
+     */
+    private val exportScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
+
+    fun launchShare(context: Context) {
+        val app = context.applicationContext
+        exportScope.launch {
+            runCatching { share(app) }.onFailure { e ->
+                RawLog.add("[ЖУРНАЛ] Выгрузка не удалась: ${e.javaClass.simpleName}: ${e.message.orEmpty()}")
+                android.widget.Toast.makeText(app, "Не удалось собрать журнал: ${e.message ?: e.javaClass.simpleName}", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun launchSaveToDownloads(context: Context) {
+        val app = context.applicationContext
+        exportScope.launch {
+            val msg = saveToDownloads(app).fold({ "Сохранено. $it" }, { e ->
+                RawLog.add("[ЖУРНАЛ] Сохранение не удалось: ${e.javaClass.simpleName}: ${e.message.orEmpty()}")
+                "Ошибка: ${e.message ?: e.javaClass.simpleName}"
+            })
+            android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show()
         }
     }
 

@@ -292,7 +292,7 @@ private fun LogButtons() {
             }
         }, modifier = Modifier.weight(1f))
         ArdttButton(text = "Отправить", variant = ArdttButtonVariant.Outlined, onClick = {
-            scope.launch { runCatching { com.wdtt.client.servers.DeployLogExport.share(context) } }
+            com.wdtt.client.servers.DeployLogExport.launchShare(context)
         }, modifier = Modifier.weight(1f))
     }
     saved?.let { Hint(it) }
@@ -630,7 +630,7 @@ private fun ServerSection(server: OwnServer, onRemoved: () -> Unit) {
                 })
                 ArdttOverflowMenuItem(text = "Отправить журнал", onClick = {
                     menu = false
-                    scope.launch { runCatching { com.wdtt.client.servers.DeployLogExport.share(context) } }
+                    com.wdtt.client.servers.DeployLogExport.launchShare(context)
                 })
                 ArdttOverflowMenuItem(text = "Удалить с сервера", destructive = true, onClick = { menu = false; confirmUninstall = true })
                 ArdttOverflowMenuItem(text = "Убрать из приложения", destructive = true, onClick = { menu = false; confirmForget = true })

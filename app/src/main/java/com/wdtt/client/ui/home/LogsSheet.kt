@@ -169,10 +169,7 @@ private fun LogFileButtons() {
             variant = ArdttButtonVariant.Tonal,
             onClick = {
                 Toast.makeText(context, "Собираю журналы (и с сервера по SSH)…", Toast.LENGTH_SHORT).show()
-                scope.launch {
-                    runCatching { com.wdtt.client.servers.DeployLogExport.share(context) }
-                        .onFailure { Toast.makeText(context, "Не удалось: ${it.message}", Toast.LENGTH_LONG).show() }
-                }
+                com.wdtt.client.servers.DeployLogExport.launchShare(context)
             },
             modifier = Modifier.weight(1f).height(LogButtonHeight),
             fillMaxWidth = false,
@@ -181,11 +178,7 @@ private fun LogFileButtons() {
             text = "В Загрузки",
             variant = ArdttButtonVariant.Outlined,
             onClick = {
-                scope.launch {
-                    val msg = com.wdtt.client.servers.DeployLogExport.saveToDownloads(context)
-                        .fold({ "Сохранено. $it" }, { "Ошибка: ${it.message}" })
-                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                }
+                com.wdtt.client.servers.DeployLogExport.launchSaveToDownloads(context)
             },
             modifier = Modifier.weight(1f).height(LogButtonHeight),
             fillMaxWidth = false,
@@ -228,10 +221,7 @@ private fun EnergySheet(onDismiss: () -> Unit) {
             text = "Отправить файлами (журнал и CSV)",
             variant = ArdttButtonVariant.Tonal,
             onClick = {
-                scope.launch {
-                    runCatching { com.wdtt.client.servers.DeployLogExport.share(context) }
-                        .onFailure { Toast.makeText(context, "Не удалось: ${it.message}", Toast.LENGTH_LONG).show() }
-                }
+                com.wdtt.client.servers.DeployLogExport.launchShare(context)
             },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
