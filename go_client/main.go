@@ -250,6 +250,7 @@ func main() {
 	deviceID := flag.String("device-id", "unknown", "уникальный ID устройства")
 	deviceName := flag.String("device-name", "", "модель устройства для владельца сервера")
 	netTypeFlag := flag.String("net-type", "", "тип сети телефона для статистики: cell, wifi, other")
+	netHandle := flag.Uint64("net-handle", 0, "handle сети Android, к которой привязать сокеты (Wi‑Fi без интернета → мобильная); 0 — сеть по умолчанию")
 	connPassword := flag.String("password", "", "пароль подключения")
 	captchaMode := flag.String("captcha-mode", "auto", "режим обхода капчи (auto/wv/rjs)")
 	vkAuthMode := flag.String("vk-auth", "anonymous", "режим VK авторизации (account/anonymous)")
@@ -270,6 +271,7 @@ func main() {
 	apiProxy := flag.String("api-proxy", "", "rawtun: локальный адрес 127.0.0.1:порт для запросов приложения к API сервера через туннель")
 	releaseProxy := flag.String("release-proxy", "", "rawtun: локальный HTTP-прокси 127.0.0.1:порт для проверки обновлений приложения через туннель (только релизы GitHub)")
 	apiTarget := flag.String("api-target", "", "rawtun: адрес HTTP API сервера ip:порт (цель прокси API)")
+	apiKey := flag.String("api-key", "", "rawtun: ключ входа в прокси API (заголовок X-Obs-Key); без него чужие приложения получают 403")
 	proxyBridge := flag.Bool("proxy-bridge", false, "с -proxy-link: ключ подключается к своему серверу через туннель WDTT (мост VLESS↔WDTT)")
 	warpPing := flag.Bool("warp-ping", false, "с -proxy-link warp://: измерить пинг WARP и выйти")
 	proxyLink := flag.String("proxy-link", "", "ключ vless:// vmess:// trojan:// ss:// — работа через Xray вместо VK (TUN fd как в -mode rawtun)")
@@ -281,6 +283,11 @@ func main() {
 	diagTrigger := flag.String("diag-trigger", "", "файл-триггер: появился — запустить проверку (для приложения)")
 
 	flag.Parse()
+	apiProxyKey = *apiKey
+	if *netHandle != 0 {
+		boundNetHandle.Store(*netHandle)
+		log.Printf("[СЕТЬ] Сокеты клиента привязаны к мобильной сети (Wi‑Fi без интернета)")
+	}
 	deviceNameHint = *deviceName
 	setNetType(*netTypeFlag)
 	activeConnMode := strings.ToLower(strings.TrimSpace(*connMode))
@@ -315,7 +322,9 @@ func main() {
 			log.Fatalf("[PROXY] Мост: нет свободного порта: %v", err)
 		}
 		*socksAddr = fmt.Sprintf("127.0.0.1:%d", port)
-		*socksAuth = false
+		// 2.2.63: мост тоже под случайным паролем — иначе любое приложение выходило бы через туннель.
+		*socksAuth = true
+		*socksUser, *socksPass = localSocksAuth.user, localSocksAuth.pass
 		activeConnMode = "socks"
 		wgConfRefresh = false
 		go runProxyMode(ctx, *proxyLink, *tunFdSock, *socksAddr)

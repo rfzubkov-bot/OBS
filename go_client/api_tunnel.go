@@ -147,6 +147,13 @@ func serveAPIProxy(ctx context.Context, listenAddr string, target netip.AddrPort
 		}
 		go func(local net.Conn) {
 			defer local.Close()
+			// 2.2.63: порт 127.0.0.1 открыт любому приложению телефона — пускаем только с ключом OBS.
+			head, ok := checkAPIKey(local, apiProxyKey)
+			if !ok {
+				log.Printf("[API] Запрос без ключа OBS отклонён (чужое приложение?)")
+				io.WriteString(local, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+				return
+			}
 			remote, err := t.dial(ctx, target)
 			if err != nil {
 				log.Printf("[API] Соединение через туннель не установлено: %v", err)
@@ -155,7 +162,7 @@ func serveAPIProxy(ctx context.Context, listenAddr string, target netip.AddrPort
 			defer remote.Close()
 			var wg sync.WaitGroup
 			wg.Add(2)
-			go func() { defer wg.Done(); io.Copy(remote, local); closeWrite(remote) }()
+			go func() { defer wg.Done(); io.Copy(remote, io.MultiReader(head, local)); closeWrite(remote) }()
 			go func() { defer wg.Done(); io.Copy(local, remote); closeWrite(local) }()
 			wg.Wait()
 		}(c)

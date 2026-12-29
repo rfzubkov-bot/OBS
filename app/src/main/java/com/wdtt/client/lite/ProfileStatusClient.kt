@@ -39,6 +39,19 @@ object ProfileStatusClient {
     /** Local entrance the Go client opens while the RAW tunnel is up. */
     const val TUNNEL_PROXY = "127.0.0.1:9123"
 
+    /**
+     * 2.2.63: ключ входа в API-прокси клиента, новый при каждом запуске. Порт 127.0.0.1 открыт
+     * любому приложению телефона; без ключа прокси отвечает 403 (go_client/api_tunnel.go).
+     */
+    val tunnelKey: String = java.util.UUID.randomUUID().toString().replace("-", "")
+    const val KEY_HEADER = "X-Obs-Key"
+
+    /** Ключ — только в запросы к локальному прокси, не на сервер напрямую. */
+    fun withTunnelKey(conn: java.net.HttpURLConnection): java.net.HttpURLConnection {
+        if (conn.url.host == "127.0.0.1") conn.setRequestProperty(KEY_HEADER, tunnelKey)
+        return conn
+    }
+
     /** Server host of the running tunnel, set when the client starts. */
     @Volatile var tunnelHost: String = ""
 
@@ -105,7 +118,7 @@ object ProfileStatusClient {
         val (endpoint, nonce) = open(peer) ?: return@withContext Check.Unreachable
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL("$endpoint/api/profile/status").openConnection() as HttpURLConnection).apply {
+            conn = (URL("$endpoint/api/profile/status").openConnection() as HttpURLConnection).let(::withTunnelKey).apply {
                 requestMethod = "POST"
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
@@ -175,7 +188,7 @@ object ProfileStatusClient {
             val (endpoint, nonce) = open(peer) ?: return@withContext FetchResult.Failed
             var conn: HttpURLConnection? = null
             try {
-                conn = (URL("$endpoint/api/profile/status").openConnection() as HttpURLConnection).apply {
+                conn = (URL("$endpoint/api/profile/status").openConnection() as HttpURLConnection).let(::withTunnelKey).apply {
                     requestMethod = "POST"
                     connectTimeout = TIMEOUT_MS
                     readTimeout = TIMEOUT_MS
@@ -213,7 +226,7 @@ object ProfileStatusClient {
         val (endpoint, nonce) = open(peer) ?: return@withContext false
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL("$endpoint/api/profile/unbind").openConnection() as HttpURLConnection).apply {
+            conn = (URL("$endpoint/api/profile/unbind").openConnection() as HttpURLConnection).let(::withTunnelKey).apply {
                 requestMethod = "POST"
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
@@ -279,7 +292,7 @@ object ProfileStatusClient {
         val (endpoint, nonce) = open(peer) ?: return@withContext false
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL("$endpoint/api/report").openConnection() as HttpURLConnection).apply {
+            conn = (URL("$endpoint/api/report").openConnection() as HttpURLConnection).let(::withTunnelKey).apply {
                 requestMethod = "POST"
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
@@ -324,7 +337,7 @@ object ProfileStatusClient {
         log("challenge $endpoint")
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL("$endpoint/api/profile/challenge").openConnection() as HttpURLConnection).apply {
+            conn = (URL("$endpoint/api/profile/challenge").openConnection() as HttpURLConnection).let(::withTunnelKey).apply {
                 requestMethod = "POST"
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS

@@ -236,7 +236,7 @@ object AppUpdate {
     private val installScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
     /** 2.2.47: загрузка живёт вместе с приложением: уход с экрана её обрывал, и она начиналась с нуля. */
-    fun downloadAndInstall(context: Context, release: Release, background: Boolean = false) {
+    fun downloadAndInstall(context: Context, release: Release, background: Boolean = false, byUser: Boolean = true) {
         if (!progress.compareAndSet(null, 0f)) return
         error.value = null
         val app = context.applicationContext
@@ -255,8 +255,9 @@ object AppUpdate {
                             markAuto(app, release.version)
                             // Through the system installer session: OBS becomes the installer of the
                             // app, so the next updates install by themselves (Android 12+).
-                            runCatching { AppUpdateWorker.installSilently(app, d.file, release.version) }
-                                .recoverCatching { install(app, d.file) }
+                            // 2.2.63: окно установки — только по нажатию «Обновить».
+                            runCatching { AppUpdateWorker.installSilently(app, d.file, release.version, byUser) }
+                                .recoverCatching { if (byUser) install(app, d.file) else throw it }
                                 .onFailure {
                                     RawLog.add("[UPDATE] install failed: ${it.message}")
                                     error.value = "Не удалось установить обновление."
@@ -320,11 +321,11 @@ object AppUpdate {
         if (later != null && later.first == rel.version && System.currentTimeMillis() < later.second) return
         if (progress.value != null || !autoDue(context, rel.version)) return
         if (!canInstall(context)) {
-            error.value = "Для обновления нужно разрешение на установку приложений."
+            UpdateBlock.set(context, UpdateBlock.Kind.PERMISSION, rel.version)
             return
         }
-        RawLog.add("[UPDATE] автоматическая загрузка ${rel.version}")
-        downloadAndInstall(context, rel, background)
+        RawLog.add("[UPDATE] автоматическая загрузка ${rel.version} · ${UpdateBlock.installerInfo(context)}")
+        downloadAndInstall(context, rel, background, byUser = false)
     }
 
     internal fun parse(json: JSONObject): Release? {

@@ -52,10 +52,14 @@ fun UpdateBanner(modifier: Modifier = Modifier) {
     val postponed by lite.updatePostponed.collectAsState(null)
     val progress by AppUpdate.progress.collectAsState()
     val error by AppUpdate.error.collectAsState()
+    val block by com.wdtt.client.lite.UpdateBlock.hint.collectAsState()
     val r = release
     val hidden = r == null || postponed?.let { (v, until) -> v == r.version && System.currentTimeMillis() < until } == true
 
-    LaunchedEffect(r?.version) { AppUpdate.autoInstall(context) }
+    LaunchedEffect(r?.version) {
+        com.wdtt.client.lite.UpdateBlock.restore(context, r?.version)
+        AppUpdate.autoInstall(context)
+    }
 
     AnimatedVisibility(
         visible = !hidden,
@@ -76,13 +80,26 @@ fun UpdateBanner(modifier: Modifier = Modifier) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Доступна версия ${rel.version}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            Text("Доступна версия ${rel.version}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
             val notes = rel.notes.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(3).joinToString("\n")
             if (notes.isNotEmpty()) {
                 Text(notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4)
             }
             progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
             error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = ToneColors.Critical) }
+            // 2.2.63: обновление не встало само — что один раз настроить.
+            block?.let { h ->
+                Text(h.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                h.settingsButton?.let { label ->
+                    ArdttButton(
+                        text = label,
+                        variant = ArdttButtonVariant.Outlined,
+                        size = ArdttButtonSize.Compact,
+                        onClick = { com.wdtt.client.lite.UpdateBlock.openSettings(context, h.kind) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ArdttButton(
                     text = "Отложить",

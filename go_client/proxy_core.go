@@ -186,7 +186,7 @@ func runProxyMode(ctx context.Context, link, tunFdSock string, bridgeSocks ...st
 
 	engine.Insert(&engine.Key{
 		MTU:      proxyTunMTU,
-		Proxy:    fmt.Sprintf("socks5://127.0.0.1:%d", socksPort),
+		Proxy:    fmt.Sprintf("socks5://%s:%s@127.0.0.1:%d", localSocksAuth.user, localSocksAuth.pass, socksPort),
 		Device:   fmt.Sprintf("fd://%d", tunFile.Fd()),
 		LogLevel: "error",
 		// Idle UDP flows (DNS, QUIC) are dropped after a minute.
@@ -274,7 +274,8 @@ func runProxyMode(ctx context.Context, link, tunFdSock string, bridgeSocks ...st
 
 // proxyRealPing: an HTTP request through the key; time to the response.
 func proxyRealPing(ctx context.Context, socksPort int) (int64, error) {
-	dialer, err := proxy.SOCKS5("tcp", fmt.Sprintf("127.0.0.1:%d", socksPort), nil, proxy.Direct)
+	dialer, err := proxy.SOCKS5("tcp", fmt.Sprintf("127.0.0.1:%d", socksPort),
+		&proxy.Auth{User: localSocksAuth.user, Password: localSocksAuth.pass}, proxy.Direct)
 	if err != nil {
 		return 0, err
 	}

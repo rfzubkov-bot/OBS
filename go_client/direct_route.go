@@ -58,11 +58,12 @@ func listenDirectUDP(peer *net.UDPAddr) (net.PacketConn, error) {
 	if peer.IP.To4() == nil {
 		network = "udp6"
 	}
-	c, err := net.ListenUDP(network, nil)
+	lc := net.ListenConfig{Control: netControl}
+	pc, err := lc.ListenPacket(context.Background(), network, ":0")
 	if err != nil {
 		return nil, fmt.Errorf("прямой UDP к серверу: %w", err)
 	}
-	return c, nil
+	return pc, nil
 }
 
 // directRetryDelay — пауза перед новой попыткой прямого потока (при белых

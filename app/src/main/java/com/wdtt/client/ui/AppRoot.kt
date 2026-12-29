@@ -133,6 +133,8 @@ fun AppRoot(settingsStore: SettingsStore) {
         // New app version: a card on the home screen for every user.
         if (route == Routes.HOME) {
             com.wdtt.client.ui.home.UpdateBanner(modifier = Modifier.align(Alignment.TopCenter))
+            // 2.2.63: система закрывала OBS — что разрешить на этой марке.
+            com.wdtt.client.ui.home.BackgroundBanner(modifier = Modifier.align(Alignment.TopCenter))
         }
         ArdttNavigationBar(
             items = items,

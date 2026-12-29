@@ -722,13 +722,16 @@ object TunnelManager {
                             val info = com.wdtt.client.lite.ProxyLinks.info(proxyLink)
                             updateLog("proxy_key", "[СЕТЬ] Ключ ${info?.title ?: "прокси"}: ${info?.host ?: ""}:${info?.port ?: ""} (Xray)", 1, false)
                         } else {
-                            cmd += listOf("-api-proxy", com.wdtt.client.lite.ProfileStatusClient.TUNNEL_PROXY, "-api-target", apiTarget)
+                            cmd += listOf("-api-proxy", com.wdtt.client.lite.ProfileStatusClient.TUNNEL_PROXY, "-api-target", apiTarget,
+                                "-api-key", com.wdtt.client.lite.ProfileStatusClient.tunnelKey)
                             // 2.2.18: тип сети телефона для статистики мобильного трафика на сервере.
                             com.wdtt.client.NetTypeProbe.current(appContext).takeIf { it.isNotEmpty() }?.let { cmd += listOf("-net-type", it) }
                             // Проверка и загрузка обновлений тоже через туннель (go_client/release_proxy.go).
                             cmd += listOf("-release-proxy", com.wdtt.client.lite.AppUpdate.TUNNEL_PROXY)
                             com.wdtt.client.lite.AppUpdate.tunnelReady = false
                         }
+                        // 2.2.63: Wi‑Fi без интернета — сокеты клиента идут через мобильную сеть.
+                        com.wdtt.client.lite.CellFallback.handle.takeIf { it != 0L }?.let { cmd += listOf("-net-handle", it.toString()) }
                         com.wdtt.client.lite.ProfileStatusClient.tunnelHost = PeerAddress.host(params.peer)
                         com.wdtt.client.lite.ProfileStatusClient.tunnelReady = false
                         updateLog("conn_mode", "[СЕТЬ] Режим: VPN (raw-IP, без WireGuard)", 1, false)

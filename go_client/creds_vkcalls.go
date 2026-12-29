@@ -1,6 +1,8 @@
 package main
 
 import (
+	"time"
+	"net"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -170,6 +172,7 @@ func getVKCredsViaVKCallsPath(ctx context.Context, link string, streamID int) (s
 	client, err := tlsclient.NewHttpClient(tlsclient.NewNoopLogger(),
 		tlsclient.WithTimeoutSeconds(12),
 		tlsclient.WithClientProfile(profiles.Chrome_146),
+		tlsclient.WithDialer(boundDialer(net.Dialer{Timeout: 15 * time.Second})),
 		tlsclient.WithCookieJar(tlsclient.NewCookieJar()),
 	)
 	if err != nil {

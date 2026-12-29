@@ -85,6 +85,8 @@ object AutoSwitch {
                         TunnelManager.addNetworkLog(
                             "[СЕТЬ] Интернета нет и мимо VPN: сеть подключена, но не пропускает трафик (VK, Яндекс, сервер молчат). Профиль не переключаю"
                         )
+                        // 2.2.63: на Wi‑Fi без интернета — туннель через мобильную сеть.
+                        CellFallback.onNoInternet(app)
                     }
                     StallVerdict.DNS_FAILED -> {
                         holdUntil = android.os.SystemClock.elapsedRealtime() + NO_NET_HOLD_MS

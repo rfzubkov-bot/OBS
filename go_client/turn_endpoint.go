@@ -157,7 +157,7 @@ func (c *connectedUDPConn) WriteTo(p []byte, _ net.Addr) (int, error) { return c
 // который к той же VK/OK TURN-инфре по умолчанию ходит через TCP.
 func dialTURNConn(ctx context.Context, t turnTarget) (net.PacketConn, io.Closer, error) {
 	if t.Transport == turnTransportTCP {
-		d := net.Dialer{Timeout: turnDialTimeout}
+		d := boundDialer(net.Dialer{Timeout: turnDialTimeout})
 		c, err := d.DialContext(ctx, "tcp", t.Addr)
 		if err != nil {
 			return nil, nil, fmt.Errorf("подключение TURN TCP: %w", err)
@@ -168,10 +168,12 @@ func dialTURNConn(ctx context.Context, t turnTarget) (net.PacketConn, io.Closer,
 	if err != nil {
 		return nil, nil, fmt.Errorf("резолв TURN: %w", err)
 	}
-	c, err := net.DialUDP("udp", nil, resolved)
+	d := boundDialer(net.Dialer{})
+	dc, err := d.DialContext(ctx, "udp", resolved.String())
 	if err != nil {
 		return nil, nil, fmt.Errorf("подключение TURN UDP: %w", err)
 	}
+	c := dc.(*net.UDPConn)
 	_ = c.SetReadBuffer(socketBufSize)
 	_ = c.SetWriteBuffer(socketBufSize)
 	return &connectedUDPConn{c}, c, nil

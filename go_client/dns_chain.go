@@ -182,7 +182,7 @@ func (c *dnsChain) exchange(ctx context.Context, u dnsUpstream, query []byte) ([
 }
 
 func udpDNSExchange(ctx context.Context, addr string, query []byte) ([]byte, error) {
-	d := net.Dialer{Timeout: dnsUDPTimeout}
+	d := boundDialer(net.Dialer{Timeout: dnsUDPTimeout})
 	conn, err := d.DialContext(ctx, "udp", addr)
 	if err != nil {
 		return nil, err
@@ -210,7 +210,7 @@ func udpDNSExchange(ctx context.Context, addr string, query []byte) ([]byte, err
 }
 
 func tcpDNSExchange(ctx context.Context, addr string, query []byte) ([]byte, error) {
-	d := net.Dialer{Timeout: dnsTCPTimeout}
+	d := boundDialer(net.Dialer{Timeout: dnsTCPTimeout})
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err

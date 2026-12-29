@@ -405,6 +405,7 @@ func getTokenChain(ctx context.Context, link string, streamID int, creds VKCrede
 	client, err := tlsclient.NewHttpClient(tlsclient.NewNoopLogger(),
 		tlsclient.WithTimeoutSeconds(20),
 		tlsclient.WithClientProfile(profiles.Chrome_146),
+		tlsclient.WithDialer(boundDialer(net.Dialer{Timeout: 15 * time.Second})),
 		tlsclient.WithCookieJar(jar),
 	)
 	if err != nil {

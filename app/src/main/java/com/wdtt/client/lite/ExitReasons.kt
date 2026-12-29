@@ -57,6 +57,8 @@ object ExitReasons {
                 .sortedBy { it.timestamp }
             if (fresh.isEmpty()) return
             prefs.edit().putLong(KEY_SEEN, fresh.last().timestamp).apply()
+            // 2.2.63: выгрузки с включённым VPN — для подсказки, что разрешить на этой марке.
+            if (seen != 0L) for (info in fresh) BackgroundGuard.onExit(app, info.reason, info.timestamp, UptimeLog.wasOn(app, info.timestamp))
             // Первый запуск с этой функцией: только последняя причина, без всей истории.
             val shown = if (seen == 0L) fresh.takeLast(1) else fresh.takeLast(4)
             val fmt = SimpleDateFormat("dd.MM HH:mm:ss", Locale.US)

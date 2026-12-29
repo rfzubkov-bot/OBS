@@ -70,7 +70,7 @@ class AppUpdateWorker(context: Context, params: WorkerParameters) : CoroutineWor
          * Installs the downloaded APK through a PackageInstaller session. The result
          * comes to [UpdateInstallReceiver].
          */
-        fun installSilently(context: Context, file: File, version: String) {
+        fun installSilently(context: Context, file: File, version: String, byUser: Boolean = false) {
             val installer = context.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                 setAppPackageName(context.packageName)
@@ -84,7 +84,7 @@ class AppUpdateWorker(context: Context, params: WorkerParameters) : CoroutineWor
                         session.fsync(out)
                     }
                 }
-                val intent = Intent(context, UpdateInstallReceiver::class.java).putExtra("version", version).putExtra("file", file.path)
+                val intent = Intent(context, UpdateInstallReceiver::class.java).putExtra("version", version).putExtra("file", file.path).putExtra("byUser", byUser)
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                     (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
                 val pi = PendingIntent.getBroadcast(context, id, intent, flags)
@@ -98,26 +98,26 @@ class AppUpdateWorker(context: Context, params: WorkerParameters) : CoroutineWor
         /** Отказ системы, а не пользователя: у обоих один статус ABORTED, различает только текст (журнал 25.12). */
         internal fun refusedBySystem(message: String?): Boolean = message?.contains("User rejected", ignoreCase = true) != true
 
-        /** 2.2.50: тихая установка не прошла — обычное окно установки: сразу или по уведомлению. */
-        private fun offerManual(context: Context, file: File, version: String, installer: (File) -> Intent) {
-            AppUpdate.error.value = "Обновление не установлено."
-            if (!file.exists()) return
-            val intent = installer(file)
+        /** Окно установки открывается только по нажатию «Обновить» в открытом приложении. */
+        private fun offerManual(context: Context, file: File, installer: (File) -> Intent) {
+            if (!file.exists() || !MainActivity.isForeground) return
             markReconnect(context, com.wdtt.client.TunnelManager.running.value)
-            if (MainActivity.isForeground) {
-                runCatching { context.startActivity(intent) }
-                    .onFailure { RawLog.add("[UPDATE] manual install failed: ${it.message}") }
-            } else {
-                notify(context, "Обновление OBS $version не установлено", "Нажмите, чтобы открыть установку.", intent)
-            }
+            runCatching { context.startActivity(installer(file)) }
+                .onFailure { RawLog.add("[UPDATE] manual install failed: ${it.message}") }
         }
 
+        /**
+         * 2.2.63: отказ системы — без окна и уведомления: обновление тихое. Карточка обновления
+         * показывает, что один раз настроить ([UpdateBlock]). Окно — только если нажали «Обновить».
+         */
         fun onFailure(
-            context: Context, message: String?, path: String?, version: String,
+            context: Context, message: String?, path: String?, version: String, byUser: Boolean = false,
             installer: (File) -> Intent = { AppUpdate.installIntent(context, it) },
         ) {
             markReconnect(context, false)
-            if (refusedBySystem(message) && path != null) offerManual(context, File(path), version, installer)
+            if (!refusedBySystem(message)) return
+            UpdateBlock.set(context, UpdateBlock.classify(message, Build.MANUFACTURER), version, message)
+            if (byUser && path != null) offerManual(context, File(path), installer)
         }
 
         fun notify(context: Context, title: String, text: String, intent: Intent) {
@@ -203,17 +203,22 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                 @Suppress("DEPRECATION")
                 val confirm = (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                 else intent.getParcelableExtra(Intent.EXTRA_INTENT)) ?: return
-                if (MainActivity.isForeground) {
+                // 2.2.63: само окно не всплывает. Подтверждение — только когда нажали «Обновить».
+                if (intent.getBooleanExtra("byUser", false) && MainActivity.isForeground) {
                     runCatching { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 } else {
-                    AppUpdateWorker.notify(context, "Обновление OBS $version готово", "Нажмите, чтобы установить.", confirm)
+                    AppUpdateWorker.markReconnect(context, false)
+                    UpdateBlock.set(context, UpdateBlock.Kind.CONFIRM_ONCE, version)
                 }
             }
-            PackageInstaller.STATUS_SUCCESS -> RawLog.add("[UPDATE] $version installed")
+            PackageInstaller.STATUS_SUCCESS -> {
+                RawLog.add("[UPDATE] $version installed")
+                UpdateBlock.clear(context)
+            }
             else -> {
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 RawLog.add("[UPDATE] install status $status: $message")
-                AppUpdateWorker.onFailure(context, message, intent.getStringExtra("file"), version)
+                AppUpdateWorker.onFailure(context, message, intent.getStringExtra("file"), version, intent.getBooleanExtra("byUser", false))
             }
         }
     }

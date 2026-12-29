@@ -562,6 +562,8 @@ class TunnelService : Service() {
 
         // Уничтожаем текущий WebView (если капча решается) и чистим контекст
         CaptchaWebViewManager.onTunnelStop()
+        // 2.2.63: обход Wi‑Fi без интернета через мобильную — до следующего подключения не нужен.
+        com.wdtt.client.lite.CellFallback.release(applicationContext, restart = false)
 
         TunnelManager.stop()
         releaseWakeLock()

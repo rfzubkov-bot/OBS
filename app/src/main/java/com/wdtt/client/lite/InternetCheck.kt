@@ -26,9 +26,10 @@ object InternetCheck {
         "http://connectivitycheck.gstatic.com/generate_204",
     )
 
-    suspend fun direct(timeoutMs: Int = 4_000): Boolean = withContext(Dispatchers.IO) {
+    /** [network] — проверить именно эту сеть (2.2.63: Wi‑Fi, пока туннель идёт через мобильную). */
+    suspend fun direct(timeoutMs: Int = 4_000, network: android.net.Network? = null): Boolean = withContext(Dispatchers.IO) {
         coroutineScope {
-            urls.map { u -> async { reach(u, timeoutMs) } }.awaitAll().any { it }
+            urls.map { u -> async { reach(u, timeoutMs, network) } }.awaitAll().any { it }
         }
     }
 
@@ -39,10 +40,10 @@ object InternetCheck {
             true
         } ?: false
 
-    private fun reach(url: String, timeoutMs: Int): Boolean {
+    private fun reach(url: String, timeoutMs: Int, network: android.net.Network?): Boolean {
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            conn = ((network?.openConnection(URL(url)) ?: URL(url).openConnection()) as HttpURLConnection).apply {
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
                 instanceFollowRedirects = false

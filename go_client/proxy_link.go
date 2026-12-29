@@ -348,7 +348,8 @@ func xrayConfigJSON(outbound map[string]any, socksPort int, bridgeSocks ...strin
 		ss["sockopt"] = map[string]any{"dialerProxy": "wdtt"}
 		outbounds = append(outbounds, map[string]any{
 			"tag": "wdtt", "protocol": "socks",
-			"settings": map[string]any{"servers": []any{map[string]any{"address": host, "port": port}}},
+			"settings": map[string]any{"servers": []any{map[string]any{"address": host, "port": port,
+				"users": []any{map[string]any{"user": localSocksAuth.user, "pass": localSocksAuth.pass}}}}},
 		})
 	}
 	return xrayConfigJSONWith(outbounds, socksPort)
@@ -362,7 +363,9 @@ func xrayConfigJSONWith(outbounds []any, socksPort int) ([]byte, error) {
 			"listen":   "127.0.0.1",
 			"port":     socksPort,
 			"protocol": "socks",
-			"settings": map[string]any{"auth": "noauth", "udp": true, "ip": "127.0.0.1"},
+			// 2.2.63: без пароля любое приложение телефона выходило бы через ключ (local_auth.go).
+			"settings": map[string]any{"auth": "password", "udp": true, "ip": "127.0.0.1",
+				"accounts": []any{map[string]any{"user": localSocksAuth.user, "pass": localSocksAuth.pass}}},
 			"sniffing": map[string]any{"enabled": true, "destOverride": []string{"http", "tls", "quic"}, "routeOnly": true},
 		}},
 		"outbounds": outbounds,

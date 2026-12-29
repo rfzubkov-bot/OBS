@@ -15,6 +15,7 @@ package main
 // Токены, aimsid и пароли в логи и тексты ошибок не попадают.
 
 import (
+	"net"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -310,6 +311,7 @@ func newTeamsPost() (teamsPost, error) {
 	client, err := tlsclient.NewHttpClient(tlsclient.NewNoopLogger(),
 		tlsclient.WithTimeoutSeconds(20),
 		tlsclient.WithClientProfile(profiles.Chrome_146),
+		tlsclient.WithDialer(boundDialer(net.Dialer{Timeout: 15 * time.Second})),
 		tlsclient.WithCookieJar(tlsclient.NewCookieJar()),
 	)
 	if err != nil {

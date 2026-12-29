@@ -98,7 +98,7 @@ object TrafficStatsClient {
     private suspend fun request(path: String, token: String? = null, form: Map<String, String>? = null): JSONObject =
         withContext(Dispatchers.IO) {
             if (!available()) throw StatsException(NoTunnel)
-            val conn = (URL("http://${ProfileStatusClient.TUNNEL_PROXY}$path").openConnection() as HttpURLConnection).apply {
+            val conn = (URL("http://${ProfileStatusClient.TUNNEL_PROXY}$path").openConnection() as HttpURLConnection).let(ProfileStatusClient::withTunnelKey).apply {
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
                 if (token != null) setRequestProperty("Authorization", "Bearer $token")
