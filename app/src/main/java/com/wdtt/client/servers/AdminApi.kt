@@ -50,6 +50,21 @@ data class ObsDevice(
     val model: String = "",
     /** Name the owner gave the device; empty — not renamed. */
     val custom: String = "",
+    /** 2.2.71: streams the device has on the server right now (server 2.2.71+). */
+    val streams: Int = 0,
+    /** 2.2.71: the phone's last summary line: drops, failures, VPN hours (server 2.2.71+). */
+    val report: String = "",
+    /** Unix seconds of [report]; 0 — none. */
+    val reportAt: Long = 0L,
+    /** 2.2.71: "raw" — идёт RAW-туннелем, "wg" — через WireGuard, пусто — не в сети или старый сервер. */
+    val mode: String = "",
+    /** 2.2.71: последние сбои связи и ошибки из отчёта телефона — причины обрывов. */
+    val issues: List<String> = emptyList(),
+    /** 2.2.71: живые данные телефона (раз в минуту): потоки и потери к серверу; liveAt=0 — нет. */
+    val liveTcp: Int = 0,
+    val liveUdp: Int = 0,
+    val lossPct: Double? = null,
+    val liveAt: Long = 0L,
 )
 
 /** WARP on the server (`/admin/warp`). */
@@ -180,6 +195,11 @@ object AdminApi {
                         online = d.optBoolean("online"), lastSeen = d.optLong("last_seen"),
                         downBytes = d.optLong("down_bytes"), upBytes = d.optLong("up_bytes"),
                         model = d.optString("model"), custom = d.optString("custom"),
+                        streams = d.optInt("streams", 0), report = d.optString("report"), reportAt = d.optLong("report_at", 0L), mode = d.optString("mode"),
+                        liveTcp = d.optInt("live_tcp", 0), liveUdp = d.optInt("live_udp", 0),
+                        lossPct = if (d.optBoolean("loss_known", false)) d.optDouble("loss_pct", 0.0) else null,
+                        liveAt = d.optLong("live_at", 0L),
+                        issues = d.optJSONArray("issues")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
                     )
                 }
             } ?: emptyList(),

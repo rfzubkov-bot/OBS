@@ -867,7 +867,10 @@ func handleSessionNetwork(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	noteDeviceNet(c.Device, ts.ParseNetType(r.FormValue("net")))
+	if r.FormValue("net") != "" {
+		noteDeviceNet(c.Device, ts.ParseNetType(r.FormValue("net")))
+	}
+	noteDeviceLive(c.Device, r)
 	statsJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

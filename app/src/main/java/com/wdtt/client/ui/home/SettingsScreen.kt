@@ -116,15 +116,7 @@ fun SettingsScreen() {
             item {
                 Box(Modifier.padding(horizontal = 16.dp)) {
                 Section("Оформление") {
-                    ArdttChoiceChipRow(
-                        choices = listOf(
-                            ArdttChoice("system", "Системная"),
-                            ArdttChoice("light", "Светлая"),
-                            ArdttChoice("dark", "Тёмная"),
-                        ),
-                        selected = theme,
-                        onSelect = { scope.launch { settings.saveThemeMode(it) } },
-                    )
+                    // 2.2.71: тема одна — светлый минимализм; выбор темы убран.
                     val glass by lite.liquidGlass.collectAsStateWithLifecycle(true)
                     val glassSupported = com.wdtt.client.ui.components.surface.LiquidGlass.supported
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

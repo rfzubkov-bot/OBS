@@ -157,6 +157,7 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
             order.addAll(profiles.map { it.id })
         }
     }
+    var kindFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("all") }
     val byId = profiles.associateBy { it.id }
     val ordered = order.mapNotNull { byId[it] } + profiles.filter { it.id !in order }
     com.wdtt.client.ui.components.layout.GlassHeaderPage(
@@ -199,6 +200,8 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 4.dp, bottom = ArdttBottomChrome.navigationReserve() + 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                // 2.2.71: режимы подключения, журнал, сайты и статистика — здесь, а не на главной.
+                item(key = "controls") { ProfileControls(settingsStore, byId[activeId]) }
                 if (ordered.size > 1) {
                     item(key = "auto_switch") {
                         val lite = remember { LiteSettings(context) }
@@ -237,7 +240,19 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
                         )
                     }
                 }
-                items(ordered, key = { it.id }) { p ->
+                // 2.2.71: фильтр по типу ключа.
+                if (ordered.map { kindTab(it) }.distinct().size > 1) {
+                    item(key = "kind_filter") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("all" to "Все", "obs" to "OBS", "warp" to "WARP", "key" to "VLESS и др.").forEach { (k, t) ->
+                                if (k == "all" || ordered.any { kindTab(it) == k }) {
+                                    com.wdtt.client.ui.minimal.MChip(t, selected = kindFilter == k, onClick = { kindFilter = k })
+                                }
+                            }
+                        }
+                    }
+                }
+                items(ordered.filter { kindFilter == "all" || kindTab(it) == kindFilter }, key = { it.id }) { p ->
                     val dragging = draggingId == p.id
                     Box(
                         Modifier
@@ -591,4 +606,11 @@ private fun EmptyProfiles(onAdd: () -> Unit) {
         Spacer(Modifier.height(20.dp))
         ArdttButton(text = "Добавить профиль", onClick = onAdd, size = ArdttButtonSize.Regular)
     }
+}
+
+/** 2.2.71: вкладка фильтра профилей: OBS, WARP или ключ VLESS/Trojan/SS. */
+private fun kindTab(p: com.wdtt.client.ConnectionProfile): String = when {
+    p.isWarp -> "warp"
+    p.isProxy -> "key"
+    else -> "obs"
 }

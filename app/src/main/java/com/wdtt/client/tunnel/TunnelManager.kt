@@ -141,6 +141,8 @@ object TunnelManager {
     val config = MutableStateFlow<String?>(null)
     val stats = MutableStateFlow("Ожидание данных...")
     val activeWorkers = MutableStateFlow(0)
+    /** 2.2.71: потоки по транспорту и потери к серверу из строки [СТАТИСТИКА] (клиент 2.2.71+). */
+    val streamInfo = MutableStateFlow(StreamInfo())
     /** Server round trip from tunnel keepalives, ms; 0 — no data yet. */
     val pingMs = MutableStateFlow(0L)
     /** Session traffic in MB, down and up; null — no stats yet. */
@@ -1298,6 +1300,7 @@ object TunnelManager {
                         stats.value = msg
                         lastStatsReceivedAtMs = now
 
+                        streamInfo.value = StreamInfo.parse(msg)
                         val match = Regex("Активных:\\s*(\\d+)").find(msg)
                         if (match != null) {
                             val active = match.groupValues[1].toIntOrNull() ?: 0
@@ -1342,6 +1345,7 @@ object TunnelManager {
                             ?.groupValues?.getOrNull(1)?.replace(",", ".")?.toDoubleOrNull()
                         pingMs.value = Regex("Пинг:\\s*(\\d+)").find(msg)
                             ?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+                        PingHistory.add(pingMs.value)
                         val uplinkMb = Regex("↑\\s*([\\d.,]+)").find(msg)
                             ?.groupValues?.getOrNull(1)?.replace(",", ".")?.toDoubleOrNull()
                         if (downlinkMb != null) {

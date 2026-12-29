@@ -1,5 +1,10 @@
 package com.wdtt.client.ui.home
 
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.LocalCafe
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.border
@@ -14,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -192,139 +198,174 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
         if (state == TunnelUiState.On && profileId.isNotBlank()) TunnelActions.refreshSubscription(context, profileId)
     }
 
-    // One screen without scrolling: the big button in the middle, stats and power at the bottom.
+    // 2.2.71: минималистичная главная. Большая кнопка вкл/выкл осталась главной; ниже — карточки.
+    // Все действия те же, что раньше (профиль, подключение, мощность, журнал, статистика).
+    val mini = com.wdtt.client.ui.minimal.Mini.palette()
+    val streamInfo by TunnelManager.streamInfo.collectAsStateWithLifecycle()
+    val pings by com.wdtt.client.PingHistory.points.collectAsStateWithLifecycle()
+    val routeText by TunnelManager.route.collectAsStateWithLifecycle()
+    val wlDetails by com.wdtt.client.WhitelistProbe.details.collectAsStateWithLifecycle()
+    var wlOpen by remember { mutableStateOf(false) }
+    var sitesOpen by remember { mutableStateOf(false) }
+    val authMode by settingsStore.vkAuthMode.collectAsStateWithLifecycle(SettingsStore.VK_AUTH_TEAMS)
+    val obsRaw by lite.obsRaw.collectAsStateWithLifecycle(true)
+    val weakPause by lite.pauseOnWeak.collectAsStateWithLifecycle(true)
+    val onProfileClick: () -> Unit = {
+        when {
+            profiles.isEmpty() -> onAddProfile()
+            profile == null || profiles.size > 1 -> pickOpen = true
+            else -> sheetOpen = true
+        }
+    }
+    val onConnectClick: () -> Unit = {
+        haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
+        when {
+            trustedPause != null -> TunnelActions.disconnect(context)
+            state == TunnelUiState.Off -> {
+                (context as? MainActivity)?.let { activity ->
+                    TunnelActions.connect(activity) { problem ->
+                        when (problem) {
+                            TunnelActions.Problem.NoProfile -> {
+                                Toast.makeText(context, "Профиль не выбран.", Toast.LENGTH_SHORT).show()
+                                onOpenProfiles()
+                            }
+                            TunnelActions.Problem.NoCallLink -> {
+                                Toast.makeText(context, "Для подключения нужна ссылка на звонок VK.", Toast.LENGTH_LONG).show()
+                                sheetOpen = true
+                            }
+                        }
+                    }
+                }
+            }
+            else -> TunnelActions.disconnect(context)
+        }
+    }
+    // 2.2.71: мощность меняется во вкладке «Профили»; цвет кнопки догоняет уровень.
+    LaunchedEffect(level) { if (levelLoaded != null) powerPos.animateTo(level.ordinal / 2f) }
+    fun applyLevel(new: PowerLevel) {
+        scope.launch {
+            lite.savePowerAuto(false)
+            lite.savePowerLevel(new)
+            // Connected: the streams restart with the new power, the VPN stays up.
+            if (running) {
+                settingsStore.saveWorkersPerHash(new.workers)
+                TunnelManager.changeWorkers(new.workers, force = true)
+            }
+        }
+        scope.launch { powerPos.animateTo(new.ordinal / 2f) }
+    }
+
+    // 2.2.71: главная не прокручивается. Большая кнопка занимает всё место посередине,
+    // время, профиль и пинг — внизу, над панелью. Раскрыли «Время в сети» — кнопка меньше.
     Column(
         Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.statusBars)
             .padding(horizontal = 16.dp)
-            .padding(top = 20.dp, bottom = ArdttBottomChrome.navigationReserve() + 12.dp),
+            .padding(top = 14.dp, bottom = ArdttBottomChrome.navigationReserve() + 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(Modifier.fillMaxWidth().widthIn(max = 460.dp), verticalAlignment = Alignment.CenterVertically) {
-            // 2.2.23: no «OBS» title; the profile chip leads the row.
-            ProfileChip(
-                name = profile?.name?.let { com.wdtt.client.lite.CountryFlag.withFlag(it) } ?: "Нет профиля",
-                value = if (profile == null) null else subView.short,
-                tone = if (profile == null) SubscriptionTone.Unknown else subView.tone,
-                ping = if (state == TunnelUiState.On) ping else 0L,
-                onClick = {
-                    when {
-                        profiles.isEmpty() -> onAddProfile()
-                        profile == null || profiles.size > 1 -> pickOpen = true
-                        else -> sheetOpen = true
-                    }
-                },
-                onLongClick = { haptics.perform(com.wdtt.client.ui.motion.Haptic.LongPress); logsOpen = true },
-            )
-            Spacer(Modifier.weight(1f))
-            com.wdtt.client.ui.components.control.ArdttButton(
-                icon = androidx.compose.material.icons.Icons.Outlined.Add,
-                contentDescription = "Добавить ключ",
-                variant = com.wdtt.client.ui.components.control.ArdttButtonVariant.Icon,
-                onClick = onAddProfile,
-            )
+            Text("OBS", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = mini.ink)
         }
 
-        // 2.2.20: кнопка с подписью занимают свободное место между плитками и шкалой
-        // мощности; на невысоком экране кнопка уменьшается, шкала остаётся видна.
+        // Главная кнопка: одна, включает и выключает VPN (кольцо этапов подключения — в ней).
         androidx.compose.foundation.layout.BoxWithConstraints(
-            Modifier.weight(1f).fillMaxWidth(),
+            Modifier.weight(1f).fillMaxWidth().widthIn(max = 460.dp),
             contentAlignment = Alignment.Center,
         ) {
-            val btnSize = (maxHeight - 64.dp).coerceIn(150.dp, 272.dp)
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                // The button is drawn 15% larger; the box reserves the larger size.
-                // 2.2.20: на невысоком экране кнопка уменьшается, чтобы шкала мощности
-                // внизу оставалась видна (с панелью трафика она уезжала за край).
-                Box(Modifier.size(btnSize), contentAlignment = Alignment.Center) {
-                    val fit = btnSize / 272.dp
-                    Box(Modifier.graphicsLayer { scaleX = 1.15f * fit; scaleY = 1.15f * fit }) {
-                        ConnectButton(
-                            state = state,
-                            blend = powerPos.value,
-                            stages = stageView,
-                            onClick = {
-                                haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
-                                when {
-                                    trustedPause != null -> TunnelActions.disconnect(context)
-                                    state == TunnelUiState.Off -> {
-                                        val activity = context as? MainActivity ?: return@ConnectButton
-                                        TunnelActions.connect(activity) { problem ->
-                                            when (problem) {
-                                                TunnelActions.Problem.NoProfile -> {
-                                                    Toast.makeText(context, "Профиль не выбран.", Toast.LENGTH_SHORT).show()
-                                                    onOpenProfiles()
-                                                }
-                                                TunnelActions.Problem.NoCallLink -> {
-                                                    Toast.makeText(context, "Для подключения нужна ссылка на звонок VK.", Toast.LENGTH_LONG).show()
-                                                    sheetOpen = true
-                                                }
-                                            }
-                                        }
-                                    }
-                                    else -> TunnelActions.disconnect(context)
-                                }
-                            },
-                        )
-                    }
+        // Кнопка рисуется в 236 dp; масштаб — под свободное место, не больше 290 dp.
+        val side = minOf(340.dp, maxHeight - 40.dp, maxWidth - 24.dp).coerceAtLeast(120.dp)
+        val k = side / 236.dp
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(side), contentAlignment = Alignment.Center) {
+                Box(Modifier.graphicsLayer { scaleX = k; scaleY = k }) {
+                    ConnectButton(state = state, blend = powerPos.value, stages = stageView, onClick = onConnectClick)
                 }
-                Spacer(Modifier.height(10.dp))
-                val route by TunnelManager.route.collectAsStateWithLifecycle()
-                StatusLine(state, level, stageView, route = route, problem = when {
-                    trustedPause != null -> "Пауза: доверенная сеть «$trustedPause»"
-                    reconnecting -> "Переподключение…"
-                    running -> linkProblem
-                    else -> null
-                })
+            }
+            // Чашка кофе — аккуратно справа от кнопки пуска.
+            Box(
+                Modifier.align(Alignment.BottomEnd).size(44.dp).clip(CircleShape).background(mini.card)
+                    .border(1.dp, mini.line, CircleShape).clickable { donateOpen = true }
+                    .semantics { contentDescription = "Кофе разработчику" },
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.material3.Icon(
+                    androidx.compose.material.icons.Icons.Outlined.LocalCafe, contentDescription = null,
+                    tint = mini.ink, modifier = Modifier.size(20.dp),
+                )
             }
         }
-        StatsRow(
-            visible = state == TunnelUiState.On,
-            sinceMs = since,
-            traffic = Traffic(
-                sessionMb(downMb, session.baseDownMb),
-                sessionMb(upMb, session.baseUpMb),
-                downActive, upActive,
-            ),
-            arrowColor = lerp(
-                lerp(levelColors(PowerLevel.Stable).accent, levelColors(PowerLevel.Balanced).accent, (powerPos.value * 2f).coerceIn(0f, 1f)),
-                levelColors(PowerLevel.Maximum).neon[1],
-                ((powerPos.value - 0.5f) * 2f).coerceIn(0f, 1f),
-            ),
-            ping = ping,
-            onTime = { sessionCard = SessionCard.Time },
-            onPing = { sessionCard = SessionCard.Ping },
-        )
-        Spacer(Modifier.height(10.dp))
-        PowerCard(
-            level = level,
-            locked = false,
-            onLevelChange = { new ->
-                scope.launch {
-                    lite.savePowerAuto(false)
-                    lite.savePowerLevel(new)
-                    // Connected: the streams restart with the new power, the VPN stays up.
-                    if (running) {
-                        settingsStore.saveWorkersPerHash(new.workers)
-                        TunnelManager.changeWorkers(new.workers, force = true)
+        StatusLine(state, level, stageView, route = routeText, problem = when {
+            trustedPause != null -> "Пауза: доверенная сеть «$trustedPause»"
+            reconnecting -> "Переподключение…"
+            running -> linkProblem
+            else -> null
+        })
+        }
+        }
+
+        Column(Modifier.widthIn(max = 460.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            NetTimeCard(
+                connected = state == TunnelUiState.On,
+                sinceMs = since,
+                downMb = sessionMb(downMb, session.baseDownMb),
+                upMb = sessionMb(upMb, session.baseUpMb),
+                streams = streamInfo,
+                pings = pings,
+                planned = level.workers,
+                onDetails = { sessionCard = SessionCard.Time },
+                onStats = { TrafficStatsUi.open.value = true },
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
+                // Низкие плитки: подпись и одна строка. «Профиль»: нажатие — выбор профиля, долгое — журнал.
+                val subWarn = profile != null && subView.tone in setOf(SubscriptionTone.Warn, SubscriptionTone.Critical, SubscriptionTone.Expired)
+                com.wdtt.client.ui.minimal.MCard(
+                    Modifier.weight(1f).fillMaxHeight(),
+                    padding = 10.dp,
+                    onClick = onProfileClick,
+                    onLongClick = { haptics.perform(com.wdtt.client.ui.motion.Haptic.LongPress); logsOpen = true },
+                ) {
+                    // Подписка скоро кончится или кончилась — подпись оранжевым, как раньше цвет чипа.
+                    com.wdtt.client.ui.minimal.MLabel(if (subWarn) "Профиль · ${subView.short}" else "Профиль")
+                    Text(
+                        profile?.name?.let { com.wdtt.client.lite.CountryFlag.withFlag(it) } ?: "Добавьте ключ",
+                        color = if (subWarn) mini.accent else mini.ink, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
+                com.wdtt.client.ui.minimal.MCard(
+                    Modifier.weight(1f).fillMaxHeight(),
+                    padding = 10.dp,
+                    onClick = { sessionCard = SessionCard.Ping },
+                ) {
+                    com.wdtt.client.ui.minimal.MLabel("Пинг")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (state == TunnelUiState.On && ping > 0) "$ping мс" else "— мс",
+                            color = mini.ink, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                        )
+                        val wl = wlDetails?.status
+                        if (state != TunnelUiState.Off && wl != null && wl != com.wdtt.client.WhitelistProbe.Status.UNKNOWN) {
+                            Spacer(Modifier.width(6.dp))
+                            com.wdtt.client.ui.minimal.MChip(
+                                if (wl == com.wdtt.client.WhitelistProbe.Status.WHITELIST) "белые списки" else "без БС",
+                                accent = wl == com.wdtt.client.WhitelistProbe.Status.WHITELIST,
+                                onClick = { wlOpen = true },
+                            )
+                        }
                     }
                 }
-            },
-            modifier = Modifier.widthIn(max = 460.dp),
-            pos = powerPos,
-            compact = true,
-            onCoffee = { donateOpen = true },
-            auto = powerAuto,
-            onAutoChange = { on ->
-                scope.launch {
-                    lite.savePowerAuto(on)
-                    AutoPower.apply(context, reconnect = false)
-                    if (running) TunnelManager.changeWorkers(AutoPower.workers(lite), force = true)
-                }
-            },
-        )
+            }
+        }
     }
+    if (wlOpen) wlDetails?.let { WhitelistsSheet(it) { wlOpen = false } }
+    if (sitesOpen) SiteCheckSheet(onDismiss = { sitesOpen = false })
 
     if (logsOpen) LogsSheet(onDismiss = { logsOpen = false })
     sessionCard?.let { SessionCardSheet(it, onDismiss = { sessionCard = null }) }

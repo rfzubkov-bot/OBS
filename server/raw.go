@@ -652,6 +652,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter) 
 
 	activeDevicesMu.Lock()
 	activeDevices[deviceID]++
+	activeRawDevices[deviceID]++
 	activeDevicesMu.Unlock()
 	deviceSeen(deviceID)
 	defer func() {
@@ -660,6 +661,10 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter) 
 		activeDevices[deviceID]--
 		if activeDevices[deviceID] <= 0 {
 			delete(activeDevices, deviceID)
+		}
+		activeRawDevices[deviceID]--
+		if activeRawDevices[deviceID] <= 0 {
+			delete(activeRawDevices, deviceID)
 		}
 		activeDevicesMu.Unlock()
 	}()

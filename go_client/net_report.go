@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -75,10 +76,22 @@ func netReporter(ctx context.Context, dial func(context.Context, netip.AddrPort)
 	defer tick.Stop()
 	send := func() {
 		t := currentNetType()
-		if t == "" {
+		v := url.Values{}
+		if t != "" {
+			v.Set("net", t)
+		}
+		// 2.2.71: живые потоки и потери — админ видит их в карточке ключа.
+		if s := liveStats.Load(); s != nil {
+			v.Set("tcp", strconv.Itoa(int(s.ActiveTCP.Load())))
+			v.Set("udp", strconv.Itoa(int(s.ActiveUDP.Load())))
+		}
+		if p, ok := losses.recentPercent(); ok {
+			v.Set("loss", strconv.FormatFloat(p, 'f', 1, 64))
+		}
+		if len(v) == 0 {
 			return
 		}
-		resp, err := client.PostForm(endpoint, url.Values{"net": {t}})
+		resp, err := client.PostForm(endpoint, v)
 		if err != nil {
 			return
 		}

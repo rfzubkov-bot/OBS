@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -68,8 +69,7 @@ func handleAPIReport(w http.ResponseWriter, r *http.Request) {
 		" · ключ «" + oneLine.Replace(label) + "» · " + oneLine.Replace(r.FormValue("device_name")) +
 		" · " + oneLine.Replace(r.FormValue("app_version")) + " =====\n"
 	// Имя файла только из хешей: данные клиента в путь не попадают. Один файл в сутки на устройство.
-	dev := sha256.Sum256([]byte(deviceID))
-	name := time.Now().UTC().Format("2006-01-02") + "_" + profileKeyID(password)[:8] + "_" + hex.EncodeToString(dev[:4]) + ".txt"
+	name := time.Now().UTC().Format("2006-01-02") + "_" + profileKeyID(password)[:8] + "_" + reportDeviceTag(deviceID) + ".txt"
 	dir := reportsDir()
 	err := os.MkdirAll(dir, 0o700)
 	if err == nil {
@@ -133,6 +133,80 @@ func handleAdminReports(w http.ResponseWriter, r *http.Request) {
 }
 
 const reportSummaryMark = "[СВОДКА] " // пишет приложение, DailyReport.kt
+
+// reportDeviceTag — метка устройства в имени файла отчёта: хеш, не сам id.
+func reportDeviceTag(deviceID string) string {
+	dev := sha256.Sum256([]byte(deviceID))
+	return hex.EncodeToString(dev[:4])
+}
+
+type deviceSummary struct {
+	text string
+	at   int64
+	// 2.2.71: последние сбои связи и ошибки из отчёта — причины обрывов в карточке ключа.
+	issues []string
+}
+
+// reportSection — последние max непустых строк раздела «--- name» отчёта (до следующего «--- »).
+func reportSection(lines []string, name string, max int) []string {
+	var out []string
+	in := false
+	for _, l := range lines {
+		l = strings.TrimRight(l, "\r")
+		if strings.HasPrefix(l, "--- ") {
+			in = strings.HasPrefix(l, "--- "+name)
+			continue
+		}
+		if in && strings.TrimSpace(l) != "" && strings.TrimSpace(l) != "нет" {
+			if r := []rune(l); len(r) > 180 {
+				l = string(r[:180]) + "…"
+			}
+			out = append(out, l)
+		}
+	}
+	if len(out) > max {
+		out = out[len(out)-max:]
+	}
+	return out
+}
+
+var summaryCache struct {
+	sync.Mutex
+	at  time.Time
+	val map[string]deviceSummary
+}
+
+// latestSummaries — последняя строка [СВОДКА] каждого устройства (по метке из имени
+// файла). Список ключей приложение спрашивает каждые 10 с, поэтому кеш на 30 с.
+func latestSummaries() map[string]deviceSummary {
+	summaryCache.Lock()
+	defer summaryCache.Unlock()
+	if summaryCache.val != nil && time.Since(summaryCache.at) < 30*time.Second {
+		return summaryCache.val
+	}
+	out := map[string]deviceSummary{}
+	for _, f := range reportFiles(reportsDir()) {
+		base := strings.TrimSuffix(filepath.Base(f.path), ".txt")
+		tag := base[strings.LastIndexByte(base, '_')+1:]
+		if _, seen := out[tag]; seen {
+			continue
+		}
+		data, err := os.ReadFile(f.path)
+		if err != nil {
+			continue
+		}
+		lines := strings.Split(string(data), "\n")
+		for _, l := range lines {
+			if rest, ok := strings.CutPrefix(l, reportSummaryMark); ok {
+				issues := append(reportSection(lines, "Сбои связи", 5), reportSection(lines, "Журнал", 3)...)
+				out[tag] = deviceSummary{strings.TrimSpace(rest), f.mod.Unix(), issues}
+				break
+			}
+		}
+	}
+	summaryCache.val, summaryCache.at = out, time.Now()
+	return out
+}
 
 var reportIncidents = regexp.MustCompile(`сбоев связи: (\d+)`)
 

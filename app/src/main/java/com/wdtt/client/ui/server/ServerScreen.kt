@@ -1,5 +1,7 @@
 package com.wdtt.client.ui.server
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wdtt.client.SettingsStore
@@ -213,6 +215,8 @@ fun ServerScreen() {
                 }
             } else if (selected != null) {
                 item(key = "update-" + selected.id) { Pad { UpdateBanner(selected) } }
+                // 2.2.71: сводка для админа — всегда сверху, на любой вкладке.
+                item(key = "summary-" + selected.id) { Pad { ServerTopSummary(selected) } }
                 item(key = "tabs") {
                     Pad {
                         ArdttChoiceChipRow(
@@ -1146,6 +1150,12 @@ private fun ClientsSection(server: OwnServer) {
     }
 }
 
+/** 2.2.71: число обрывов из строки сводки телефона («… · обрывов 35 · …»). */
+internal object KeyDrops {
+    private val re = Regex("""обрывов\s+(\d+)""")
+    fun of(report: String): Int = re.find(report)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+}
+
 /** Stable id of a client for the saved order; the password itself is not stored. */
 private fun keyOrderId(password: String): String =
     java.security.MessageDigest.getInstance("SHA-256").digest(password.toByteArray())
@@ -1183,8 +1193,14 @@ private fun KeyRow(k: ObsKey, onClick: () -> Unit) {
                 androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                 ArdttStatusChip(st.text, st.color())
             }
+            // 2.2.71: потоки сейчас и обрывы из последних сводок телефонов (сервер 2.2.71+).
+            val streams = k.devices.sumOf { it.streams }
+            val drops = k.devices.sumOf { KeyDrops.of(it.report) }
             Text(
-                "устройств ${k.deviceIds.size}/${k.maxDevices} · ${bytes(k.downBytes + k.upBytes)}",
+                "устройств ${k.deviceIds.size}/${k.maxDevices} · ${bytes(k.downBytes + k.upBytes)}" +
+                    (if (streams > 0) " · потоков $streams" else "") +
+                    (if (k.devices.any { it.report.isNotBlank() }) " · обрывов $drops" else "") +
+                    (k.devices.mapNotNull { it.lossPct }.maxOrNull()?.let { " · потери %.1f %%".format(it) } ?: ""),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -1301,6 +1317,42 @@ private fun KeyDevices(key: ObsKey, onUnbind: (String) -> Unit, onRename: (Strin
                 val app = d?.app?.takeIf { it.isNotBlank() }?.let { " · OBS $it" }
                     ?: if (d?.model.isNullOrBlank() && id != thisDevice) " · ${guess.second}" else ""
                 Text(seen + traffic + app, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // 2.2.71: живые потоки и последняя сводка телефона (сервер 2.2.71+).
+                if (d != null && d.streams > 0) {
+                    val via = when (d.mode) {
+                        "raw" -> " · через RAW"
+                        "wg" -> " · через WireGuard"
+                        else -> ""
+                    }
+                    Text("потоков сейчас: ${d.streams}$via", style = MaterialTheme.typography.bodySmall, color = Ok)
+                }
+                // 2.2.71: что телефон сам видит (раз в минуту): TCP/UDP и потери к серверу.
+                if (d != null && d.liveAt > 0) {
+                    val loss = d.lossPct
+                    Text(
+                        "у клиента: TCP ${d.liveTcp} · UDP ${d.liveUdp}" + (loss?.let { " · потери %.1f %%".format(it) } ?: ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (loss != null && loss >= 3.0) Bad else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (d != null && d.report.isNotBlank()) {
+                    Text(
+                        "сводка ${if (d.reportAt > 0) java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale("ru")).format(java.util.Date(d.reportAt * 1000)) else ""}: ${d.report}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (KeyDrops.of(d.report) > 5) Bad else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                // 2.2.71: причины обрывов — последние сбои связи и ошибки из отчёта этого телефона.
+                if (d != null && d.issues.isNotEmpty()) {
+                    Text("причины сбоев:", style = MaterialTheme.typography.labelSmall, color = Bad, modifier = Modifier.padding(top = 4.dp))
+                    d.issues.forEach { line ->
+                        Text(
+                            "· $line", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
             ArdttButton(text = "Отвязать", variant = ArdttButtonVariant.Tonal, size = ArdttButtonSize.Compact, onClick = { onUnbind(id) })
         }
@@ -1650,6 +1702,103 @@ private fun BackupSection(server: OwnServer) {
                 else "Клиенты на сервере ${server.title} будут заменены клиентами из копии.\nСервер перезапустится.",
                 style = MaterialTheme.typography.bodyMedium,
             )
+        }
+    }
+}
+
+/** 2.2.71: сводка сверху вкладки «Сервер»: загрузка, трафик, ключи; обновляется раз в 10 с. */
+@Composable
+private fun ServerTopSummary(server: OwnServer) {
+    var keys by remember(server.id) { mutableStateOf<List<ObsKey>>(emptyList()) }
+    var info by remember(server.id) { mutableStateOf<ServerInfo?>(null) }
+    LaunchedEffect(server.id) {
+        while (true) {
+            AdminApi.serverInfo(server).onSuccess { info = it }
+            AdminApi.listKeys(server).onSuccess { keys = it }
+            delay(10_000)
+        }
+    }
+    if (info != null || keys.isNotEmpty()) KeysSummary(keys, info)
+}
+
+/** 2.2.71: ключей, в сети, потоков сейчас, трафик и обрывы из сводок телефонов. */
+@Composable
+internal fun KeysSummary(keys: List<ObsKey>, info: ServerInfo? = null) {
+    val p = com.wdtt.client.ui.minimal.Mini.palette()
+    val online = keys.count { ObsLinks.status(it) == KeyStatus.Online }
+    val streams = keys.sumOf { k -> k.devices.sumOf { it.streams } }
+    val drops = keys.sumOf { k -> k.devices.sumOf { KeyDrops.of(it.report) } }
+    val reported = keys.any { k -> k.devices.any { it.report.isNotBlank() } }
+    val traffic = keys.sumOf { it.downBytes + it.upBytes }
+    // Версии приложения на устройствах: сколько уже на этой (последней) версии.
+    val latest = com.wdtt.client.BuildConfig.VERSION_NAME
+    val apps = keys.flatMap { k -> k.devices.mapNotNull { d -> d.app.takeIf { it.isNotBlank() } } }
+    val updated = apps.count { it == latest }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (info != null) {
+            com.wdtt.client.ui.minimal.MCard(Modifier.fillMaxWidth()) {
+                com.wdtt.client.ui.minimal.MLabel("Сервер сейчас")
+                val cpu = info.cpuPercent.coerceIn(0.0, 100.0)
+                com.wdtt.client.ui.minimal.MMeter("Процессор · ${info.cpuCores} ядер", "%.0f %%".format(cpu), (cpu / 100).toFloat(), accent = cpu >= 80)
+                if (info.memTotal > 0) {
+                    val used = (info.memTotal - info.memAvailable).coerceAtLeast(0)
+                    val frac = used.toFloat() / info.memTotal
+                    com.wdtt.client.ui.minimal.MMeter("Память", "${bytes(used)} из ${bytes(info.memTotal)}", frac, accent = frac >= 0.9f)
+                }
+                if (info.diskTotal > 0) {
+                    val used = (info.diskTotal - info.diskFree).coerceAtLeast(0)
+                    com.wdtt.client.ui.minimal.MMeter("Диск", "${bytes(used)} из ${bytes(info.diskTotal)}", used.toFloat() / info.diskTotal)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.wdtt.client.ui.minimal.MCard(Modifier.weight(1f)) {
+                    com.wdtt.client.ui.minimal.MLabel("Трафик сервера")
+                    // За всё время, если сервер считает; иначе — с запуска службы.
+                    val all = (info.totalUp + info.totalDown).takeIf { it > 0 } ?: (info.bytesUp + info.bytesDown)
+                    com.wdtt.client.ui.minimal.MBig(bytes(all), size = 26.sp)
+                    Text(
+                        if (info.monthUp + info.monthDown > 0) "за месяц ${bytes(info.monthUp + info.monthDown)}" else "с запуска службы",
+                        color = p.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                    )
+                }
+                com.wdtt.client.ui.minimal.MCard(Modifier.weight(1f)) {
+                    com.wdtt.client.ui.minimal.MLabel("Обновились")
+                    com.wdtt.client.ui.minimal.MBig(if (apps.isEmpty()) "0" else "$updated/${apps.size}", size = 26.sp)
+                    Text("до версии $latest", color = if (apps.isNotEmpty() && updated == apps.size) p.ok else p.muted,
+                        style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.wdtt.client.ui.minimal.MCard(Modifier.weight(1f)) {
+                com.wdtt.client.ui.minimal.MLabel("Ключи")
+                com.wdtt.client.ui.minimal.MBig("${keys.size}", size = 26.sp)
+                Text("в сети $online", color = if (online > 0) p.ok else p.muted, style = MaterialTheme.typography.bodySmall)
+            }
+            com.wdtt.client.ui.minimal.MCard(Modifier.weight(1f)) {
+                com.wdtt.client.ui.minimal.MLabel("Потоков сейчас")
+                com.wdtt.client.ui.minimal.MBig("$streams", size = 26.sp)
+                Text(if (reported) "обрывов за сутки $drops" else "обрывы — после обновления сервера",
+                    color = if (drops > 10) p.accent else p.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            }
+        }
+        com.wdtt.client.ui.minimal.MCard(Modifier.fillMaxWidth()) {
+            com.wdtt.client.ui.minimal.MLabel("Трафик всех ключей")
+            Row(verticalAlignment = Alignment.Bottom) {
+                com.wdtt.client.ui.minimal.MBig(bytes(traffic), size = 30.sp)
+            }
+            // Все ключи по убыванию трафика; длинный список прокручивается внутри карточки.
+            val sorted = keys.sortedByDescending { it.downBytes + it.upBytes }
+            val max = (sorted.firstOrNull()?.let { it.downBytes + it.upBytes } ?: 1L).coerceAtLeast(1L)
+            Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                sorted.forEach { k ->
+                    com.wdtt.client.ui.minimal.MMeter(
+                        k.label.ifBlank { "Без названия" },
+                        bytes(k.downBytes + k.upBytes),
+                        (k.downBytes + k.upBytes).toFloat() / max,
+                    )
+                }
+            }
         }
     }
 }

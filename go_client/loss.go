@@ -114,6 +114,21 @@ func (j *lossJournal) note(direct bool, c lossCount) {
 	}
 }
 
+// recentPercent — потери к серверу за последние сотни keepalive, по пути с большим
+// числом замеров (2.2.71, для главного экрана). ok=false — замеров ещё мало.
+func (j *lossJournal) recentPercent() (float64, bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	r := &j.recentVK
+	if j.recentDirect.up > r.up {
+		r = &j.recentDirect
+	}
+	if r.up < recentLossMin {
+		return 0, false
+	}
+	return 100 * float64(r.lost) / float64(r.up), true
+}
+
 // dataDupLimit — предел копий пакетов с данными для пути, по которому идёт трафик.
 func (j *lossJournal) dataDupLimit(direct bool) int {
 	r := &j.recentVK

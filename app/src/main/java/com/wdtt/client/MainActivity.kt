@@ -112,11 +112,13 @@ class MainActivity : ComponentActivity() {
         // Разрешения спрашиваем при запуске приложения, не при повороте экрана.
         if (savedInstanceState == null) checkAndRequestNotifications()
         handleIncomingIntent(intent)
+        // 2.2.71: профиль WARP по умолчанию (один раз, в фоне).
+        if (savedInstanceState == null) lifecycleScope.launch { runCatching { com.wdtt.client.lite.WarpDefault.ensure(applicationContext) } }
 
         setContent {
             val settingsStore = remember { SettingsStore(this) }
-            val themeMode by settingsStore.themeMode.collectAsStateWithLifecycle(initialValue = "system")
-            ArdttTheme(themeMode = themeMode) {
+            // 2.2.71: один светлый минималистичный стиль, без тёмной темы.
+            ArdttTheme(themeMode = "light") {
                 AppRoot(settingsStore = settingsStore)
             }
         }

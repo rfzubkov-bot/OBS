@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"sync/atomic"
 	"time"
@@ -10,10 +11,37 @@ type Stats struct {
 	TotalBytesUp      atomic.Int64
 	TotalBytesDown    atomic.Int64
 	ActiveConnections atomic.Int32
+	// 2.2.71: активные потоки по транспорту — для карточки «Время в сети» на главной.
+	ActiveTCP, ActiveUDP atomic.Int32
 }
 
+// addActive считает поток активным (d=1) или нет (d=-1), в общем счёте и по транспорту.
+func (s *Stats) addActive(tcp bool, d int32) {
+	s.ActiveConnections.Add(d)
+	if tcp {
+		s.ActiveTCP.Add(d)
+	} else {
+		s.ActiveUDP.Add(d)
+	}
+}
+
+// streamsPart — хвост строки [СТАТИСТИКА]: потоки TCP/UDP и потери к серверу.
+// Дописывается в конец: старые разборщики строки его не видят.
+func (s *Stats) streamsPart() string {
+	part := fmt.Sprintf(" | TCP: %d | UDP: %d", s.ActiveTCP.Load(), s.ActiveUDP.Load())
+	if p, ok := losses.recentPercent(); ok {
+		part += fmt.Sprintf(" | Потери: %.1f%%", p)
+	}
+	return part
+}
+
+// liveStats — статистика текущего запуска для отчёта серверу (netReporter).
+var liveStats atomic.Pointer[Stats]
+
 func NewStats() *Stats {
-	return &Stats{}
+	s := &Stats{}
+	liveStats.Store(s)
+	return s
 }
 
 const (
@@ -73,9 +101,9 @@ func (s *Stats) RunLoop(shutdown <-chan struct{}) {
 
 			// Пинг дописывается в конец строки: старые разборщики строки его не видят.
 			if ms := ping.next(now); ms > 0 {
-				log.Printf("[СТАТИСТИКА] Активных: %d | Трафик: %.2f МБ | ↓%.2f МБ / ↑%.2f МБ | Пинг: %d мс", active, totalMB, downMB, upMB, ms)
+				log.Printf("[СТАТИСТИКА] Активных: %d | Трафик: %.2f МБ | ↓%.2f МБ / ↑%.2f МБ | Пинг: %d мс%s", active, totalMB, downMB, upMB, ms, s.streamsPart())
 			} else {
-				log.Printf("[СТАТИСТИКА] Активных: %d | Трафик: %.2f МБ | ↓%.2f МБ / ↑%.2f МБ", active, totalMB, downMB, upMB)
+				log.Printf("[СТАТИСТИКА] Активных: %d | Трафик: %.2f МБ | ↓%.2f МБ / ↑%.2f МБ%s", active, totalMB, downMB, upMB, s.streamsPart())
 			}
 		}
 	}

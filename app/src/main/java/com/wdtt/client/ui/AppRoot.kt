@@ -1,5 +1,6 @@
 package com.wdtt.client.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.animation.AnimatedContent
 import kotlinx.coroutines.launch
 import androidx.compose.animation.fadeIn
@@ -82,10 +83,13 @@ fun AppRoot(settingsStore: SettingsStore) {
         ArdttNavItem(Routes.SERVER, "Сервер", Icons.Outlined.Dns),
         ArdttNavItem(Routes.SETTINGS, "Настройки", Icons.Outlined.Settings, dot = update != null),
     ) else listOf(
+        // 2.2.71: у пользователя 4 вкладки — профили тоже вкладка (ключи, режимы, журнал).
         ArdttNavItem(Routes.HOME, "Главная", Icons.Outlined.VpnKey),
+        ArdttNavItem(Routes.PROFILES, "Профили", Icons.Outlined.Folder),
         ArdttNavItem(Routes.APPS, "Обход", Icons.Outlined.FilterList),
         ArdttNavItem(Routes.SETTINGS, "Настройки", Icons.Outlined.Settings, dot = update != null),
     )
+    val pageRoutes = items.map { it.route }
     // In user mode the profiles screen opens from the home «+» and is not a tab.
     androidx.compose.runtime.LaunchedEffect(admin) {
         if (items.none { it.route == route } && route != Routes.PROFILES) route = Routes.HOME
@@ -106,13 +110,21 @@ fun AppRoot(settingsStore: SettingsStore) {
     Box(Modifier.fillMaxSize()) {
         // Everything under the tab bar is recorded once per frame for the glass to refract.
         Box(Modifier.fillMaxSize().glassBackdropSource(backdrop)) {
-        ArdttBackdrop(modifier = Modifier.fillMaxSize(), arc = route == Routes.HOME)
-        AnimatedContent(
-            targetState = route,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
-            label = "tab",
-            modifier = Modifier.fillMaxSize(),
-        ) { current ->
+        // 2.2.71: ровный светло-серый фон минимализма вместо дуги.
+        Box(Modifier.fillMaxSize().background(com.wdtt.client.ui.minimal.Mini.palette().bg))
+        // 2.2.71: вкладки листаются свайпом влево-вправо, как и нажатием в нижней панели.
+        val pagerState = androidx.compose.foundation.pager.rememberPagerState(
+            initialPage = pageRoutes.indexOf(route).coerceAtLeast(0),
+        ) { pageRoutes.size }
+        androidx.compose.runtime.LaunchedEffect(route, pageRoutes) {
+            val i = pageRoutes.indexOf(route)
+            if (i >= 0 && i != pagerState.currentPage) pagerState.animateScrollToPage(i)
+        }
+        androidx.compose.runtime.LaunchedEffect(pagerState.settledPage, pageRoutes) {
+            val r = pageRoutes.getOrNull(pagerState.settledPage)
+            if (r != null && route in pageRoutes && r != route) route = r
+        }
+        val screen: @Composable (String) -> Unit = { current ->
             when (current) {
                 Routes.HOME -> com.wdtt.client.ui.home.HomeScreen(
                     settingsStore = settingsStore,
@@ -128,6 +140,21 @@ fun AppRoot(settingsStore: SettingsStore) {
                 else -> com.wdtt.client.ui.apps.AppsScreen(settingsStore)
             }
         }
+        androidx.compose.foundation.pager.HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            key = { pageRoutes[it] },
+            // Поверх открыты профили (режим пользователя) — вкладки под ними не листаются.
+            userScrollEnabled = route in pageRoutes,
+        ) { page -> screen(pageRoutes[page]) }
+        // В режиме пользователя профили — не вкладка: открываются поверх (из «+» и «Профили»).
+        androidx.compose.animation.AnimatedVisibility(
+            visible = route !in pageRoutes,
+            enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(Modifier.fillMaxSize().background(com.wdtt.client.ui.minimal.Mini.palette().bg)) { screen(Routes.PROFILES) }
+        }
         }
         // 2.2.18: «Статистика» — из плитки трафика и из настроек.
         val statsOpen by com.wdtt.client.ui.home.TrafficStatsUi.open.collectAsState()
@@ -138,9 +165,9 @@ fun AppRoot(settingsStore: SettingsStore) {
             // 2.2.63: система закрывала OBS — что разрешить на этой марке.
             com.wdtt.client.ui.home.BackgroundBanner(modifier = Modifier.align(Alignment.TopCenter))
         }
-        ArdttNavigationBar(
+        com.wdtt.client.ui.minimal.MNavBar(
             items = items,
-            selectedRoute = route,
+            selectedRoute = if (route in pageRoutes) route else Routes.HOME,
             onSelect = { route = it },
             modifier = Modifier.align(Alignment.BottomCenter),
         )

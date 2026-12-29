@@ -191,7 +191,7 @@ internal object DailyReport {
         return head + errors.joinToString("\n").ifEmpty { "нет" }.takeLast(LIMIT - head.length)
     }
 
-    fun summary(day: UptimeDay, incidents: Int, power: String?, restricted: Boolean?, crashed: Boolean): String = listOfNotNull(
+    fun summary(day: UptimeDay, incidents: Int, power: String?, restricted: Boolean?, crashed: Boolean, route: String? = null): String = listOfNotNull(
         "сбоев связи: $incidents",
         "VPN работал ${SessionSummary.duration(day.ms(Uptime.Works, Uptime.Lists))}",
         "в белых списках ${SessionSummary.duration(day.ms(Uptime.Lists))}",
@@ -200,6 +200,8 @@ internal object DailyReport {
         power?.let { "мощность $it" },
         restricted?.let { if (it) "работа в фоне ограничена" else "работа в фоне разрешена" },
         if (crashed) "было падение приложения" else null,
+        // 2.2.71: как идёт трафик сейчас (WARP, через VK Teams, напрямую…) — для карточки ключа у админа.
+        route?.takeIf { it.isNotBlank() }?.let { "маршрут: $it" },
     ).joinToString(" · ")
 
     suspend fun collect(context: Context, now: Date): String {
@@ -212,6 +214,7 @@ internal object DailyReport {
             UptimeMarks.window(UptimeLog.marks.value, now.time - DAY_MS, now.time, now.time),
             Regex.fromLiteral(Incidents.TAG).findAll(incidents).count(),
             EnergyStats.samples(context).lastOrNull()?.power, restricted, crash != null,
+            com.wdtt.client.TunnelManager.route.value,
         )
         val extra = buildString {
             EnergyStats.daySummary(context).trim().takeIf { it.isNotEmpty() }?.let { appendLine("Батарея: $it") }

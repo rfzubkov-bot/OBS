@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -149,7 +150,53 @@ type adminDeviceView struct {
 	LastSeen int64  `json:"last_seen,omitempty"`
 	DownByte int64  `json:"down_bytes"`
 	UpBytes  int64  `json:"up_bytes"`
+	// 2.2.71: живые потоки устройства и его последняя сводка (обрывы, сбои, часы VPN)
+	// для карточки ключа в приложении. Старые приложения эти поля не читают.
+	Streams  int    `json:"streams,omitempty"`
+	Report   string `json:"report,omitempty"`
+	ReportAt int64  `json:"report_at,omitempty"`
+	// Mode: "raw" — устройство сейчас идёт RAW-туннелем, "wg" — через WireGuard, пусто — не в сети.
+	Mode string `json:"mode,omitempty"`
+	// Issues — последние сбои связи и ошибки из отчёта телефона (причины обрывов).
+	Issues []string `json:"issues,omitempty"`
+	// 2.2.71: живые данные телефона (раз в минуту изнутри туннеля): потоки и потери к серверу.
+	LiveTCP  int     `json:"live_tcp,omitempty"`
+	LiveUDP  int     `json:"live_udp,omitempty"`
+	LossPct  float64 `json:"loss_pct,omitempty"`
+	LossKnow bool    `json:"loss_known,omitempty"`
+	LiveAt   int64   `json:"live_at,omitempty"`
 }
+
+type deviceLive struct {
+	tcp, udp  int
+	loss      float64
+	lossKnown bool
+	at        int64
+}
+
+var (
+	deviceLiveMu sync.Mutex
+	deviceLives  = map[string]deviceLive{}
+)
+
+// noteDeviceLive запоминает потоки и потери, присланные телефоном (POST /session/network).
+func noteDeviceLive(deviceID string, r *http.Request) {
+	if deviceID == "" || deviceID == "unknown" || (r.FormValue("tcp") == "" && r.FormValue("loss") == "") {
+		return
+	}
+	l := deviceLive{at: time.Now().Unix()}
+	l.tcp, _ = strconv.Atoi(r.FormValue("tcp"))
+	l.udp, _ = strconv.Atoi(r.FormValue("udp"))
+	if v, err := strconv.ParseFloat(r.FormValue("loss"), 64); err == nil && v >= 0 && v <= 100 {
+		l.loss, l.lossKnown = v, true
+	}
+	deviceLiveMu.Lock()
+	deviceLives[deviceID] = l
+	deviceLiveMu.Unlock()
+}
+
+// activeRawDevices — живые RAW-сессии устройства (подмножество activeDevices), под activeDevicesMu.
+var activeRawDevices = map[string]int32{}
 
 // deviceViews lists the devices of a key. Called with dbMutex held.
 func deviceViews(ids []string) []adminDeviceView {
@@ -164,7 +211,21 @@ func deviceViews(ids []string) []adminDeviceView {
 		}
 		activeDevicesMu.Lock()
 		v.Online = activeDevices[id] > 0
+		v.Streams = int(activeDevices[id])
+		deviceLiveMu.Lock()
+		if l, ok := deviceLives[id]; ok && time.Now().Unix()-l.at < 300 {
+			v.LiveTCP, v.LiveUDP, v.LossPct, v.LossKnow, v.LiveAt = l.tcp, l.udp, l.loss, l.lossKnown, l.at
+		}
+		deviceLiveMu.Unlock()
+		if activeRawDevices[id] > 0 {
+			v.Mode = "raw"
+		} else if v.Online {
+			v.Mode = "wg"
+		}
 		activeDevicesMu.Unlock()
+		if s, ok := latestSummaries()[reportDeviceTag(id)]; ok {
+			v.Report, v.ReportAt, v.Issues = s.text, s.at, s.issues
+		}
 		info := getDeviceInfo(id)
 		v.Name, v.App, v.LastSeen = info.Name, info.App, info.LastSeen
 		v.Model, v.Custom = info.Name, info.Custom
