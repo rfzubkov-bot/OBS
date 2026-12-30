@@ -67,6 +67,7 @@ import com.wdtt.client.ConnectionProfile
 import com.wdtt.client.MainActivity
 import com.wdtt.client.PeerAddress
 import com.wdtt.client.ProfilesStore
+import com.wdtt.client.ProfileSubscription
 import com.wdtt.client.SettingsStore
 import com.wdtt.client.TunnelManager
 import com.wdtt.client.lite.LiteSettings
@@ -102,6 +103,7 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
     val activeId by settingsStore.currentProfileId.collectAsStateWithLifecycle("")
     val running by TunnelManager.running.collectAsStateWithLifecycle()
     val ping by TunnelManager.pingMs.collectAsStateWithLifecycle()
+    val subscriptions by store.subscriptions.collectAsStateWithLifecycle(emptyList())
 
     var addOpen by remember { mutableStateOf(false) }
     val addRequested by ProfilesUi.openAdd
@@ -160,6 +162,27 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
     var kindFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("all") }
     val byId = profiles.associateBy { it.id }
     val ordered = order.mapNotNull { byId[it] } + profiles.filter { it.id !in order }
+    // Ключи подписки живут внутри её карточки, в общем списке — только отдельные.
+    val subGroups = subscriptions.map { it.groupId }.filter { it.isNotBlank() }.toSet()
+    val bySub = ordered.filter { it.groupId in subGroups }.groupBy { it.groupId }
+    val single = ordered.filter { it.groupId !in subGroups }
+    val refreshing = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+    var settingsSub by remember { mutableStateOf<ProfileSubscription?>(null) }
+    var renameSub by remember { mutableStateOf<ProfileSubscription?>(null) }
+    var deletingSub by remember { mutableStateOf<ProfileSubscription?>(null) }
+    fun measure(list: List<ConnectionProfile>) {
+        if (pinging) return
+        scope.launch {
+            pinging = true
+            // Подключённый WARP вторым соединением не проверяется: оно прервало бы рабочее.
+            val busyWarp = list.firstOrNull { it.isWarp && running && it.id == activeId }
+            busyWarp?.let { pings[it.id] = if (ping > 0) ping else PING_FAILED }
+            val servers = list.filter { it.id != busyWarp?.id }
+            servers.forEach { pings[it.id] = PING_MEASURING }
+            com.wdtt.client.lite.ProfilePing.measureAll(context, servers) { id, ms -> pings[id] = ms ?: PING_FAILED }
+            pinging = false
+        }
+    }
     com.wdtt.client.ui.components.layout.GlassHeaderPage(
         title = "Профили",
         scrolled = profiles.isNotEmpty() && listState.canScrollBackward,
@@ -170,19 +193,7 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
                 contentDescription = "Проверить пинг профилей",
                 variant = ArdttButtonVariant.Icon,
                 busy = pinging,
-                onClick = {
-                    if (!pinging) scope.launch {
-                        pinging = true
-                        pings.clear()
-                        // Подключённый WARP вторым соединением не проверяется: оно прервало бы рабочее.
-                        val busyWarp = profiles.firstOrNull { it.isWarp && running && it.id == activeId }
-                        busyWarp?.let { pings[it.id] = if (ping > 0) ping else PING_FAILED }
-                        val servers = profiles.filter { it.id != busyWarp?.id }
-                        servers.forEach { pings[it.id] = PING_MEASURING }
-                        com.wdtt.client.lite.ProfilePing.measureAll(context, servers) { id, ms -> pings[id] = ms ?: PING_FAILED }
-                        pinging = false
-                    }
-                },
+                onClick = { pings.clear(); measure(profiles) },
             )
             ArdttButton(
                 icon = Icons.Outlined.Add,
@@ -241,18 +252,51 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
                     }
                 }
                 // 2.2.71: фильтр по типу ключа.
-                if (ordered.map { kindTab(it) }.distinct().size > 1) {
+                if (subscriptions.isNotEmpty() || single.map { kindTab(it) }.distinct().size > 1) {
                     item(key = "kind_filter") {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("all" to "Все", "obs" to "ОБС", "warp" to "WARP", "key" to "VLESS и др.").forEach { (k, t) ->
-                                if (k == "all" || ordered.any { kindTab(it) == k }) {
+                            listOf("all" to "Все", "obs" to "ОБС", "warp" to "WARP", "key" to "VLESS и др.", "sub" to "Подписки").forEach { (k, t) ->
+                                if (k == "all" || (k == "sub" && subscriptions.isNotEmpty()) || single.any { kindTab(it) == k }) {
                                     com.wdtt.client.ui.minimal.MChip(t, selected = kindFilter == k, onClick = { kindFilter = k })
                                 }
                             }
                         }
                     }
                 }
-                items(ordered.filter { kindFilter == "all" || kindTab(it) == kindFilter }, key = { it.id }) { p ->
+                if (kindFilter == "all" || kindFilter == "sub") {
+                    items(subscriptions, key = { "sub:" + it.id }) { sub ->
+                        val keys = bySub[sub.groupId].orEmpty()
+                        SubscriptionCard(
+                            sub = sub,
+                            keys = keys,
+                            activeId = activeId,
+                            pings = pings,
+                            busy = refreshing[sub.id] == true,
+                            actions = SubscriptionActions(
+                                refresh = {
+                                    scope.launch {
+                                        refreshing[sub.id] = true
+                                        val result = store.refreshSubscription(sub.id)
+                                        refreshing[sub.id] = false
+                                        ensureActive(context, settingsStore, store)
+                                        Toast.makeText(context, result.fold({ "Подписка обновлена." }, { "Не удалось обновить подписку." }), Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                settings = { settingsSub = sub },
+                                ping = { measure(keys) },
+                                rename = { renameSub = sub },
+                                copyLink = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Подписка", sub.url))
+                                    Toast.makeText(context, "Ссылка скопирована.", Toast.LENGTH_SHORT).show()
+                                },
+                                delete = { deletingSub = sub },
+                            ),
+                            onKey = { detailsId = it },
+                        )
+                    }
+                }
+                items(single.filter { kindFilter == "all" || kindTab(it) == kindFilter }, key = { it.id }) { p ->
                     val dragging = draggingId == p.id
                     Box(
                         Modifier
@@ -304,7 +348,7 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
                         )
                     }
                 }
-                if (ordered.size > 1) {
+                if (single.size > 1) {
                     item(key = "reorder_hint") {
                         Text(
                             "Чтобы изменить порядок, удерживайте профиль и перетащите его.",
@@ -372,6 +416,40 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
             dismissAction = ArdttDialogAction("Отмена", onClick = { subscriptionInput = null }),
         ) {
             ArdttTextField(value = url, onValueChange = { url = it }, label = "Ссылка на подписку", placeholder = "https://…")
+        }
+    }
+
+    settingsSub?.let { sub ->
+        SubscriptionSettingsDialog(sub, onDismiss = { settingsSub = null }) { hours, pingSwitch ->
+            settingsSub = null
+            scope.launch {
+                val now = store.getSubscriptionOnce(sub.id) ?: return@launch
+                store.saveSubscription(now.copy(autoHours = hours, pingSwitch = pingSwitch))
+            }
+        }
+    }
+
+    renameSub?.let { sub ->
+        SubscriptionRenameDialog(sub, onDismiss = { renameSub = null }) { name ->
+            renameSub = null
+            scope.launch { store.renameSubscription(sub.id, name) }
+        }
+    }
+
+    deletingSub?.let { sub ->
+        ArdttDialog(
+            title = "Удалить подписку «${sub.name}»?",
+            onDismissRequest = { deletingSub = null },
+            confirmAction = ArdttDialogAction("Удалить", destructive = true, onClick = {
+                deletingSub = null
+                scope.launch {
+                    store.deleteSubscription(sub.id)
+                    ensureActive(context, settingsStore, store)
+                }
+            }),
+            dismissAction = ArdttDialogAction("Отмена", onClick = { deletingSub = null }),
+        ) {
+            Text("Все её ключи удалятся вместе с ней.")
         }
     }
 

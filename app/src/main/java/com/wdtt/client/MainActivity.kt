@@ -114,6 +114,7 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
         // 2.2.71: профиль WARP по умолчанию (один раз, в фоне).
         if (savedInstanceState == null) lifecycleScope.launch { runCatching { com.wdtt.client.lite.WarpDefault.ensure(applicationContext) } }
+        if (savedInstanceState == null) lifecycleScope.launch { runCatching { ProfilesStore(applicationContext).refreshDueSubscriptions() } }
 
         setContent {
             val settingsStore = remember { SettingsStore(this) }

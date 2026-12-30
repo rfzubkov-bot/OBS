@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
@@ -70,8 +71,47 @@ data class ProfileSubscription(
     val remoteTrafficUsedMb: Double = 0.0,
     val remoteUpdatedAt: String = "",
     val lastSyncAt: Long = 0L,
-    val lastSyncError: String = ""
-)
+    val lastSyncError: String = "",
+    /** Как часто обновлять подписку, часы; 0 — только вручную. */
+    val autoHours: Int = DEFAULT_AUTO_HOURS,
+    /** Ключ не отвечает — брать самый быстрый рабочий из этой же подписки. */
+    val pingSwitch: Boolean = true,
+) {
+    fun isDue(now: Long): Boolean = autoHours > 0 && now - lastSyncAt >= autoHours * 3_600_000L
+
+    companion object {
+        const val DEFAULT_AUTO_HOURS = 12
+        val AUTO_HOURS = listOf(6, 12, 24)
+    }
+}
+
+/** Что сделать с ключами подписки после обновления: [save] — записать, [removed] — удалить. */
+internal data class SubscriptionMerge(val save: List<ConnectionProfile>, val removed: List<String>)
+
+/**
+ * Свежий список накладывается на старый: тот же ключ сохраняет id (а с ним выбор, порядок и трафик),
+ * пропавшие из подписки удаляются.
+ */
+internal fun mergeSubscription(
+    old: List<ConnectionProfile>,
+    fresh: List<ConnectionProfile>,
+    groupId: String,
+): SubscriptionMerge {
+    val free = old.toMutableList()
+    val match = arrayOfNulls<ConnectionProfile>(fresh.size)
+    // Сначала полные совпадения, потом по имени: панель могла сменить сам ключ.
+    fun pass(same: (ConnectionProfile, ConnectionProfile) -> Boolean) = fresh.forEachIndexed { i, f ->
+        if (match[i] == null) free.firstOrNull { same(it, f) }?.let { match[i] = it; free.remove(it) }
+    }
+    pass { a, b -> a.kind == b.kind && a.peer == b.peer && a.password == b.password }
+    pass { a, b -> a.kind == b.kind && a.name == b.name }
+    val save = fresh.mapIndexed { i, f ->
+        val was = match[i]
+        if (was == null) f.copy(groupId = groupId)
+        else f.copy(id = was.id, groupId = groupId, trafficMb = was.trafficMb)
+    }
+    return SubscriptionMerge(save, free.map { it.id })
+}
 
 class ProfilesStore(context: Context) {
     private val appContext = context.applicationContext
@@ -103,6 +143,7 @@ class ProfilesStore(context: Context) {
         private fun groupNameKey(id: String) = stringPreferencesKey("group_name_$id")
 
         private const val SUBSCRIPTIONS_IDS_KEY = "subscriptions_ids"
+        private val refreshLock = kotlinx.coroutines.sync.Mutex()
         private fun subscriptionsIdsKey() = stringPreferencesKey(SUBSCRIPTIONS_IDS_KEY)
         private fun subNameKey(id: String) = stringPreferencesKey("sub_name_$id")
         private fun subUrlKey(id: String) = stringPreferencesKey("sub_url_$id")
@@ -113,6 +154,8 @@ class ProfilesStore(context: Context) {
         private fun subRemoteUpdatedKey(id: String) = stringPreferencesKey("sub_remote_updated_$id")
         private fun subLastSyncKey(id: String) = androidx.datastore.preferences.core.longPreferencesKey("sub_last_sync_$id")
         private fun subLastErrorKey(id: String) = stringPreferencesKey("sub_last_error_$id")
+    private fun subAutoHoursKey(id: String) = intPreferencesKey("sub_auto_hours_$id")
+    private fun subPingSwitchKey(id: String) = booleanPreferencesKey("sub_ping_switch_$id")
     }
 
     private val dataStore = appContext.dataStore
@@ -177,7 +220,9 @@ class ProfilesStore(context: Context) {
                     remoteTrafficUsedMb = prefs[subRemoteTrafficKey(id)] ?: 0.0,
                     remoteUpdatedAt = prefs[subRemoteUpdatedKey(id)] ?: "",
                     lastSyncAt = prefs[subLastSyncKey(id)] ?: 0L,
-                    lastSyncError = prefs[subLastErrorKey(id)] ?: ""
+                    lastSyncError = prefs[subLastErrorKey(id)] ?: "",
+                    autoHours = prefs[subAutoHoursKey(id)] ?: ProfileSubscription.DEFAULT_AUTO_HOURS,
+                    pingSwitch = prefs[subPingSwitchKey(id)] ?: true
                 )
         }
     }
@@ -197,6 +242,8 @@ class ProfilesStore(context: Context) {
             prefs[subRemoteUpdatedKey(sub.id)] = sub.remoteUpdatedAt
             prefs[subLastSyncKey(sub.id)] = sub.lastSyncAt
             prefs[subLastErrorKey(sub.id)] = sub.lastSyncError
+            prefs[subAutoHoursKey(sub.id)] = sub.autoHours
+            prefs[subPingSwitchKey(sub.id)] = sub.pingSwitch
         }
     }
 
@@ -228,7 +275,9 @@ class ProfilesStore(context: Context) {
             remoteTrafficUsedMb = prefs[subRemoteTrafficKey(id)] ?: 0.0,
             remoteUpdatedAt = prefs[subRemoteUpdatedKey(id)] ?: "",
             lastSyncAt = prefs[subLastSyncKey(id)] ?: 0L,
-            lastSyncError = prefs[subLastErrorKey(id)] ?: ""
+            lastSyncError = prefs[subLastErrorKey(id)] ?: "",
+            autoHours = prefs[subAutoHoursKey(id)] ?: ProfileSubscription.DEFAULT_AUTO_HOURS,
+            pingSwitch = prefs[subPingSwitchKey(id)] ?: true
         )
     }
 
@@ -237,14 +286,24 @@ class ProfilesStore(context: Context) {
         if (trimmedUrl.isEmpty()) return@withContext Result.failure(IllegalArgumentException("Укажите адрес подписки"))
 
         try {
+            // Та же ссылка ещё раз — это обновление, а не вторая копия.
+            subscriptions.first().firstOrNull { it.url == trimmedUrl }?.let { known ->
+                refreshSubscription(known.id).getOrThrow()
+                return@withContext Result.success(known)
+            }
             val parsed = SubscriptionImport.fetch(trimmedUrl).getOrThrow()
-            val groupName = parsed.subscriptionName?.trim()?.takeIf { it.isNotEmpty() }
-                ?: return@withContext Result.failure(IllegalArgumentException("В подписке не указано название"))
-            importProfilesToGroup(groupName, parsed.profiles, fromSubscription = true)
-            val groupId = findGroupByName(groupName)?.id ?: ""
-            val id = UUID.randomUUID().toString()
+            val title = parsed.subscriptionName?.trim()?.takeIf { it.isNotEmpty() }
+                ?: runCatching { java.net.URI(trimmedUrl).host }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: "Подписка"
+            // Чужую папку с тем же именем не трогаем: берём свободное имя.
+            val taken = groups.first().map { it.name.lowercase() }.toSet()
+            val groupName = generateSequence(1) { it + 1 }
+                .map { if (it == 1) title else "$title $it" }
+                .first { it.lowercase() !in taken }
+            val groupId = UUID.randomUUID().toString()
+            saveGroup(ProfileGroup(groupId, groupName))
             val sub = ProfileSubscription(
-                id = id,
+                id = UUID.randomUUID().toString(),
                 name = groupName,
                 url = trimmedUrl,
                 description = parsed.description,
@@ -253,28 +312,35 @@ class ProfilesStore(context: Context) {
                 remoteTrafficUsedMb = parsed.trafficUsedMb,
                 remoteUpdatedAt = parsed.updatedAt,
                 lastSyncAt = System.currentTimeMillis(),
-                lastSyncError = ""
             )
             saveSubscription(sub)
+            parsed.profiles.forEach { saveProfile(it.copy(groupId = groupId), fromSubscriptionSync = true) }
             Result.success(sub)
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
-    suspend fun refreshSubscription(id: String): Result<Int> = withContext(Dispatchers.IO) {
+    suspend fun refreshSubscription(id: String): Result<Int> = refreshLock.withLock { refreshLocked(id) }
+
+    private suspend fun refreshLocked(id: String): Result<Int> = withContext(Dispatchers.IO) {
         val sub = getSubscriptionOnce(id) ?: return@withContext Result.failure(IllegalStateException("Подписка не найдена"))
         if (sub.url.isBlank()) return@withContext Result.failure(IllegalStateException("Адрес подписки пуст"))
 
         try {
             val parsed = SubscriptionImport.fetch(sub.url).getOrThrow()
-            val groupName = parsed.subscriptionName?.trim()?.takeIf { it.isNotEmpty() } ?: sub.name
-            importProfilesToGroup(groupName, parsed.profiles, fromSubscription = true)
-            val groupId = findGroupByName(groupName)?.id ?: sub.groupId
+            val groupId = sub.groupId.ifBlank { UUID.randomUUID().toString().also { saveGroup(ProfileGroup(it, sub.name)) } }
+            val merge = mergeSubscription(profiles.first().filter { it.groupId == groupId }, parsed.profiles, groupId)
+            val currentId = settings.currentProfileId.first()
+            merge.save.forEach { saveProfile(it, fromSubscriptionSync = true) }
+            merge.removed.forEach { deleteProfile(it) }
+            // Выбранный ключ пропал из подписки — берём первый из свежих.
+            if (currentId in merge.removed) merge.save.firstOrNull()?.let { applyProfile(appContext, it.id) }
+            // Настройки и имя могли поменять, пока шла загрузка, — берём свежую запись.
+            val now = getSubscriptionOnce(id) ?: return@withContext Result.failure<Int>(IllegalStateException("Подписка удалена"))
             saveSubscription(
-                sub.copy(
-                    name = groupName,
-                    description = parsed.description.ifBlank { sub.description },
+                now.copy(
+                    description = parsed.description.ifBlank { now.description },
                     groupId = groupId,
                     trafficLimitMb = parsed.trafficLimitMb,
                     remoteTrafficUsedMb = parsed.trafficUsedMb,
@@ -283,51 +349,27 @@ class ProfilesStore(context: Context) {
                     lastSyncError = ""
                 )
             )
-            Result.success(parsed.profiles.size)
+            Result.success(merge.save.size)
         } catch (e: Exception) {
-            saveSubscription(
-                sub.copy(
-                    lastSyncAt = System.currentTimeMillis(),
-                    lastSyncError = e.message ?: "Ошибка"
-                )
-            )
+            getSubscriptionOnce(id)?.let {
+                saveSubscription(it.copy(lastSyncAt = System.currentTimeMillis(), lastSyncError = e.message ?: "Ошибка"))
+            }
             Result.failure(e)
         }
     }
 
-    data class SubscriptionAutoRefreshResult(
-        val refreshedOk: Int,
-        val failed: Int,
-        val skippedFresh: Int,
-    )
+    /** Обновляет подписки, у которых подошёл их собственный срок. */
+    suspend fun refreshDueSubscriptions() = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        subscriptions.first().filter { it.isDue(now) }.forEach { refreshSubscription(it.id) }
+    }
 
-    /**
-     * Тихое автообновление: только «устаревшие» по интервалу, либо все при [SettingsStore.SUB_AUTO_REFRESH_EVERY_OPEN].
-     * Не трогает свежие подписки. Вызывать когда туннель не запущен.
-     */
-    suspend fun autoRefreshSubscriptionsIfDue(intervalHours: Int): SubscriptionAutoRefreshResult =
-        withContext(Dispatchers.IO) {
-            if (intervalHours == SettingsStore.SUB_AUTO_REFRESH_NEVER) {
-                return@withContext SubscriptionAutoRefreshResult(0, 0, 0)
-            }
-            val all = subscriptions.first()
-            if (all.isEmpty()) return@withContext SubscriptionAutoRefreshResult(0, 0, 0)
-
-            val now = System.currentTimeMillis()
-            val due = if (intervalHours == SettingsStore.SUB_AUTO_REFRESH_EVERY_OPEN) {
-                all
-            } else {
-                val minAgeMs = intervalHours.coerceAtLeast(1) * 60L * 60L * 1000L
-                all.filter { now - it.lastSyncAt >= minAgeMs }
-            }
-            val skipped = all.size - due.size
-            var ok = 0
-            var fail = 0
-            due.forEach { sub ->
-                if (refreshSubscription(sub.id).isSuccess) ok++ else fail++
-            }
-            SubscriptionAutoRefreshResult(ok, fail, skipped)
-        }
+    suspend fun renameSubscription(id: String, name: String) = withContext(Dispatchers.IO) {
+        val sub = getSubscriptionOnce(id) ?: return@withContext
+        val trimmed = name.trim().takeIf { it.isNotEmpty() } ?: return@withContext
+        saveSubscription(sub.copy(name = trimmed))
+        if (sub.groupId.isNotBlank()) saveGroup(ProfileGroup(sub.groupId, trimmed))
+    }
 
     suspend fun isSubscriptionGroup(groupId: String): Boolean {
         if (groupId.isBlank()) return false
@@ -349,6 +391,8 @@ class ProfilesStore(context: Context) {
             prefs.remove(subRemoteUpdatedKey(id))
             prefs.remove(subLastSyncKey(id))
             prefs.remove(subLastErrorKey(id))
+            prefs.remove(subAutoHoursKey(id))
+            prefs.remove(subPingSwitchKey(id))
         }
     }
 

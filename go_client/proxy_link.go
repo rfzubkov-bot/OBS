@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// proxy_link.go — vless:// vmess:// trojan:// ss:// links → an Xray outbound.
+// proxy_link.go — vless, vmess, trojan, ss, socks, http(s), hysteria2 links → an Xray outbound.
 
 package main
 
@@ -34,8 +34,96 @@ func parseProxyLink(link string) (map[string]any, proxyServer, error) {
 		return parseTrojan(link)
 	case "ss":
 		return parseShadowsocks(link)
+	case "socks", "socks5":
+		return parsePlainProxy(link, "socks")
+	case "http", "https":
+		return parsePlainProxy(link, "http")
+	case "hysteria2", "hy2":
+		return parseHysteria2(link)
 	}
-	return nil, proxyServer{}, fmt.Errorf("неизвестный тип ключа %q (нужен vless, vmess, trojan или ss)", scheme)
+	return nil, proxyServer{}, fmt.Errorf("неизвестный тип ключа %q (нужен vless, vmess, trojan, ss, socks, http или hysteria2)", scheme)
+}
+
+// parsePlainProxy — socks:// и http(s):// прокси. Логин и пароль — открыто или base64 (v2rayN).
+func parsePlainProxy(link, protocol string) (map[string]any, proxyServer, error) {
+	u, err := url.Parse(link)
+	if err != nil {
+		return nil, proxyServer{}, fmt.Errorf("ссылка: %w", err)
+	}
+	host, port, err := splitHostPort(u.Host)
+	if err != nil {
+		return nil, proxyServer{}, err
+	}
+	server := map[string]any{}
+	if u.User != nil {
+		user := u.User.Username()
+		pass, ok := u.User.Password()
+		if !ok {
+			if raw, err := decodeB64Loose(user); err == nil {
+				if a, b, found := strings.Cut(string(raw), ":"); found {
+					user, pass = a, b
+				}
+			}
+		}
+		server["user"], server["pass"] = user, pass
+	}
+	out := map[string]any{
+		"tag":      "proxy",
+		"protocol": protocol,
+		"settings": flat(host, port, server),
+	}
+	if strings.HasPrefix(strings.ToLower(link), "https://") {
+		out["streamSettings"] = streamSettings(u.Query(), "tcp", "tls", host)
+	}
+	return out, proxyServer{protocol, host, port, linkName(u)}, nil
+}
+
+func parseHysteria2(link string) (map[string]any, proxyServer, error) {
+	u, err := url.Parse(link)
+	if err != nil {
+		return nil, proxyServer{}, fmt.Errorf("ссылка: %w", err)
+	}
+	if u.User == nil {
+		return nil, proxyServer{}, fmt.Errorf("в ссылке hysteria2 нет пароля")
+	}
+	hostport := u.Host
+	if u.Port() == "" {
+		hostport = net.JoinHostPort(u.Hostname(), "443")
+	}
+	host, port, err := splitHostPort(hostport)
+	if err != nil {
+		return nil, proxyServer{}, err
+	}
+	auth := u.User.Username()
+	if pass, ok := u.User.Password(); ok {
+		auth += ":" + pass
+	}
+	q := u.Query()
+	if q.Get("obfs") != "" {
+		return nil, proxyServer{}, fmt.Errorf("hysteria2 с obfs пока не поддерживается")
+	}
+	tls := map[string]any{"serverName": orDefault(q.Get("sni"), host), "alpn": []any{"h3"}}
+	if pin := q.Get("pinSHA256"); pin != "" {
+		tls["pinnedPeerCertSha256"] = strings.ReplaceAll(pin, ":", "")
+	}
+	out := map[string]any{
+		"tag":      "proxy",
+		"protocol": "hysteria",
+		"settings": map[string]any{"version": 2, "address": host, "port": port},
+		"streamSettings": map[string]any{
+			"network":          "hysteria",
+			"security":         "tls",
+			"tlsSettings":      tls,
+			"hysteriaSettings": map[string]any{"version": 2, "auth": auth},
+		},
+	}
+	return out, proxyServer{"hysteria2", host, port, linkName(u)}, nil
+}
+
+// flat — настройки исходящего в формате нового Xray: адрес и учётные данные на одном уровне.
+func flat(host string, port int, account map[string]any) map[string]any {
+	account["address"], account["port"] = host, port
+	return account
 }
 
 func linkName(u *url.URL) string {
@@ -137,9 +225,6 @@ func streamSettings(q url.Values, network, security, defaultSNI string) map[stri
 		if alpn := q.Get("alpn"); alpn != "" {
 			tls["alpn"] = strings.Split(alpn, ",")
 		}
-		if q.Get("allowInsecure") == "1" || q.Get("insecure") == "1" {
-			tls["allowInsecure"] = true
-		}
 		ss["security"] = "tls"
 		ss["tlsSettings"] = tls
 	case "reality":
@@ -191,7 +276,7 @@ func parseVless(link string) (map[string]any, proxyServer, error) {
 	out := map[string]any{
 		"tag":      "proxy",
 		"protocol": "vless",
-		"settings": map[string]any{"vnext": []any{map[string]any{"address": host, "port": port, "users": []any{user}}}},
+		"settings": flat(host, port, user),
 		"streamSettings": streamSettings(q, q.Get("type"), strings.ToLower(q.Get("security")), host),
 	}
 	return out, proxyServer{"vless", host, port, linkName(u)}, nil
@@ -215,7 +300,7 @@ func parseTrojan(link string) (map[string]any, proxyServer, error) {
 	out := map[string]any{
 		"tag":            "proxy",
 		"protocol":       "trojan",
-		"settings":       map[string]any{"servers": []any{map[string]any{"address": host, "port": port, "password": pass}}},
+		"settings":       flat(host, port, map[string]any{"password": pass}),
 		"streamSettings": streamSettings(q, q.Get("type"), security, host),
 	}
 	return out, proxyServer{"trojan", host, port, linkName(u)}, nil
@@ -253,7 +338,6 @@ func parseVmess(link string) (map[string]any, proxyServer, error) {
 	if host == "" || port <= 0 || str("id") == "" {
 		return nil, proxyServer{}, fmt.Errorf("ссылка vmess: нет адреса, порта или id")
 	}
-	aid, _ := strconv.Atoi(str("aid"))
 	q := url.Values{}
 	q.Set("host", str("host"))
 	q.Set("path", str("path"))
@@ -272,9 +356,7 @@ func parseVmess(link string) (map[string]any, proxyServer, error) {
 	out := map[string]any{
 		"tag":      "proxy",
 		"protocol": "vmess",
-		"settings": map[string]any{"vnext": []any{map[string]any{"address": host, "port": port, "users": []any{
-			map[string]any{"id": str("id"), "alterId": aid, "security": orDefault(str("scy"), "auto")},
-		}}}},
+		"settings": flat(host, port, map[string]any{"id": str("id"), "security": orDefault(str("scy"), "auto")}),
 		"streamSettings": streamSettings(q, str("net"), security, host),
 	}
 	return out, proxyServer{"vmess", host, port, str("ps")}, nil
@@ -324,7 +406,7 @@ func parseShadowsocks(link string) (map[string]any, proxyServer, error) {
 	out := map[string]any{
 		"tag":      "proxy",
 		"protocol": "shadowsocks",
-		"settings": map[string]any{"servers": []any{map[string]any{"address": host, "port": port, "method": method, "password": pass}}},
+		"settings": flat(host, port, map[string]any{"method": method, "password": pass}),
 	}
 	return out, proxyServer{"shadowsocks", host, port, name}, nil
 }
@@ -348,8 +430,7 @@ func xrayConfigJSON(outbound map[string]any, socksPort int, bridgeSocks ...strin
 		ss["sockopt"] = map[string]any{"dialerProxy": "wdtt"}
 		outbounds = append(outbounds, map[string]any{
 			"tag": "wdtt", "protocol": "socks",
-			"settings": map[string]any{"servers": []any{map[string]any{"address": host, "port": port,
-				"users": []any{map[string]any{"user": localSocksAuth.user, "pass": localSocksAuth.pass}}}}},
+			"settings": flat(host, port, map[string]any{"user": localSocksAuth.user, "pass": localSocksAuth.pass}),
 		})
 	}
 	return xrayConfigJSONWith(outbounds, socksPort)

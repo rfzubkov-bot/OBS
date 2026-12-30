@@ -11,7 +11,7 @@ import java.util.UUID
  * config from the whole link, which is kept as the profile's (encrypted) password.
  */
 object ProxyLinks {
-    val SCHEMES = listOf("vless", "vmess", "trojan", "ss", "warp")
+    val SCHEMES = listOf("vless", "vmess", "trojan", "ss", "socks", "socks5", "http", "https", "hysteria2", "hy2", "warp")
 
     data class Info(val protocol: String, val host: String, val port: Int, val name: String) {
         val title: String get() = when (protocol) {
@@ -19,6 +19,10 @@ object ProxyLinks {
             "vmess" -> "VMess"
             "trojan" -> "Trojan"
             "ss" -> "Shadowsocks"
+            "socks", "socks5" -> "SOCKS"
+            "http" -> "HTTP"
+            "https" -> "HTTPS"
+            "hysteria2", "hy2" -> "Hysteria2"
             "warp" -> "WARP"
             else -> protocol.uppercase()
         }
@@ -27,6 +31,8 @@ object ProxyLinks {
     fun isProxyLink(text: String?): Boolean {
         val t = text?.trim() ?: return false
         val scheme = t.substringBefore("://", "").lowercase()
+        // Обычный адрес http(s) — это ссылка на подписку, а не прокси.
+        if (scheme == "http" || scheme == "https") return info(t) != null
         return scheme in SCHEMES && t.length > scheme.length + 3
     }
 
@@ -35,6 +41,14 @@ object ProxyLinks {
         when (t.substringBefore("://").lowercase()) {
             "vmess" -> vmessInfo(t)
             "ss" -> ssInfo(t)
+            "socks", "socks5", "hysteria2", "hy2", "http", "https" -> {
+                val u = URI(t.substringBefore('#').replace(" ", "%20"))
+                val scheme = u.scheme.lowercase()
+                // Прокси http(s): обязательно логин, порт и никакого пути.
+                if (scheme.startsWith("http") && (u.rawUserInfo == null || u.port <= 0 || u.path.trim('/').isNotEmpty())) return null
+                val port = if (u.port > 0) u.port else if (scheme.startsWith("hy")) 443 else return null
+                Info(scheme, u.host?.trim('[', ']') ?: return null, port, fragment(t))
+            }
             "vless", "trojan", "warp" -> {
                 val u = URI(t.substringBefore('#').replace(" ", "%20"))
                 val host = u.host?.trim('[', ']') ?: return null

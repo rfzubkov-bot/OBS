@@ -25,6 +25,7 @@ class WdttApplication : Application() {
         com.wdtt.client.lite.DailyReportWorker.schedule(this)
         com.wdtt.client.lite.ServerWatchWorker.schedule(this)
         com.wdtt.client.lite.AppUpdateWorker.schedule(this)
+        com.wdtt.client.lite.SubscriptionWorker.schedule(this)
         com.wdtt.client.lite.AutoSwitch.start(this)
         com.wdtt.client.lite.UptimeLog.follow(this, TunnelManager.scope)
         com.wdtt.client.lite.Incidents.follow(this, TunnelManager.scope)

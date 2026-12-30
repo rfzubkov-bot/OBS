@@ -99,7 +99,9 @@ object AutoSwitch {
                         "[СЕРВЕР] Белые списки: напрямую сервер не проверить, интернет есть"
                     )
                     StallVerdict.SERVER_DOWN -> {
-                        val auto = runCatching { LiteSettings(app).autoSwitch.first() }.getOrDefault(false)
+                        val auto = runCatching {
+                            LiteSettings(app).autoSwitch.first() || pingSwitchGroup(app, checkedId) != null
+                        }.getOrDefault(false)
                         val currentId = runCatching { SettingsStore(app).currentProfileId.first() }.getOrDefault("")
                         val stale = currentId != checkedId
                         TunnelManager.addNetworkLog(
@@ -156,7 +158,7 @@ object AutoSwitch {
                 lastTick = now
                 val wanted = TunnelManager.running.value || TunnelManager.isConnecting.value ||
                     TunnelManager.isReconnecting.value
-                idle = !wanted || !lite.autoSwitch.first()
+                idle = !wanted || !(lite.autoSwitch.first() || pingSwitchGroup(app, settings.currentProfileId.first()) != null)
                 if (idle) {
                     badSince = 0L; lastDown = null; continue
                 }
@@ -210,9 +212,17 @@ object AutoSwitch {
                     TunnelManager.addNetworkLog("[АВТО] Интернета нет — профиль не переключаю")
                     badSince = 0L; continue
                 }
-                val next = nextProfile(app) ?: run { badSince = 0L; continue }
+                val inSub = runCatching { fastestInSubscription(app, currentId) }.getOrNull()
+                val next = inSub ?: (if (lite.autoSwitch.first()) nextProfile(app) else null) ?: run {
+                    badSince = 0L
+                    // Никто не ответил — не гонять замеры каждые 15 секунд.
+                    holdUntil = android.os.SystemClock.elapsedRealtime() + NO_NET_HOLD_MS
+                    continue
+                }
+                if (settings.currentProfileId.first() != currentId) { badSince = 0L; continue }
                 TunnelManager.addNetworkLog("[АВТО] Профиль не работает ${BAD_FOR_MS / 1000} с — переключаюсь на «${next.second}»")
-                if (currentId.isNotBlank()) {
+                // Смена ключа внутри подписки — не уход с основного профиля.
+                if (inSub == null && currentId.isNotBlank()) {
                     synchronized(home) { home.onAutoSwitch(currentId, next.first, System.currentTimeMillis()) }
                     saveHome(app)
                 }
@@ -300,6 +310,23 @@ object AutoSwitch {
     }
 
     /** The profile after the active one in the user's order (wraps around); id and name. */
+    /** Группа подписки, где включено переключение по пингу и есть из чего выбирать. */
+    private suspend fun pingSwitchGroup(context: Context, currentId: String): String? {
+        val store = ProfilesStore(context)
+        val groupId = store.getProfileOnce(currentId)?.groupId?.takeIf { it.isNotBlank() } ?: return null
+        return groupId.takeIf { g -> store.subscriptions.first().any { it.groupId == g && it.pingSwitch } }
+    }
+
+    /** Самый быстрый ответивший ключ той же подписки; null — не подписка или никто не ответил. */
+    private suspend fun fastestInSubscription(context: Context, currentId: String): Pair<String, String>? {
+        val groupId = pingSwitchGroup(context, currentId) ?: return null
+        val others = ProfilesStore(context).profiles.first().filter { it.groupId == groupId && it.id != currentId }
+        if (others.isEmpty()) return null
+        val pings = ProfilePing.measureAll(context, others) { _, _ -> }
+        val best = others.filter { (pings[it.id] ?: -1L) > 0 }.minByOrNull { pings.getValue(it.id)!! } ?: return null
+        return best.id to best.name.ifBlank { "Ключ" }
+    }
+
     private suspend fun nextProfile(context: Context): Pair<String, String>? {
         val current = SettingsStore(context).currentProfileId.first()
         // На WARP переходят только вручную (решение 28.12).
