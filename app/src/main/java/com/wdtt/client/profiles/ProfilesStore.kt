@@ -15,6 +15,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
+/** Профили, сохранённые до переименования в «ОБС», называются «OBS · сервер». */
+internal fun renameBrand(name: String): String =
+    if (name == "OBS" || name.startsWith("OBS ")) "ОБС" + name.substring(3) else name
+
 data class ConnectionProfile(
     val id: String,
     val name: String,
@@ -122,7 +126,7 @@ class ProfilesStore(context: Context) {
             val ids = idsRaw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
             val list = mutableListOf<ConnectionProfile>()
             for (id in ids) {
-                val name = prefs[nameKey(id)] ?: ""
+                val name = renameBrand(prefs[nameKey(id)] ?: "")
                 val peer = prefs[peerKey(id)] ?: ""
                 val hashes = prefs[hashesKey(id)] ?: ""
                 val workers = prefs[workersKey(id)] ?: 9
@@ -480,7 +484,7 @@ class ProfilesStore(context: Context) {
 
     suspend fun getProfileOnce(id: String): ConnectionProfile? {
         val prefs = dataStore.data.first()
-        val name = prefs[nameKey(id)] ?: return null
+        val name = renameBrand(prefs[nameKey(id)] ?: return null)
         val peer = prefs[peerKey(id)] ?: ""
         val hashes = prefs[hashesKey(id)] ?: ""
         val workers = prefs[workersKey(id)] ?: 9

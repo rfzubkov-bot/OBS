@@ -43,6 +43,8 @@ func lossPart(lost, all int) string {
 	if all == 0 {
 		return "нет данных"
 	}
+	// Опоздавший ответ вычитается уже в следующем интервале и уводит его ниже нуля.
+	lost = max(0, lost)
 	return fmt.Sprintf("%.1f%% (%d из %d)", 100*float64(lost)/float64(all), lost, all)
 }
 

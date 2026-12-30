@@ -15,6 +15,12 @@ func markedKeepalive(seq uint32, pongs uint16) []byte {
 	return b
 }
 
+func TestLossPartNotNegative(t *testing.T) {
+	if got, want := lossPart(-9, 201), "0.0% (0 из 201)"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
 func TestLossTrackBothDirections(t *testing.T) {
 	var tr lossTrack
 	var sum lossCount

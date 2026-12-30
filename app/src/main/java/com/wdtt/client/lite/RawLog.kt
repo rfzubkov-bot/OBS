@@ -101,11 +101,18 @@ object RawLog {
         }
     }
 
+    private val repeats = LogRepeats()
+
     fun add(line: String) = synchronized(lines) {
-        val clean = withTime(sanitize(line), Date())
-        if (lines.size >= CAPACITY) lines.removeFirst()
-        lines.addLast(clean)
-        writeToFile(clean)
+        val now = Date()
+        val out = repeats.accept(sanitize(line), now.time)
+        if (out.isEmpty()) return@synchronized
+        for (entry in out) {
+            val clean = withTime(entry, now)
+            if (lines.size >= CAPACITY) lines.removeFirst()
+            lines.addLast(clean)
+            writeToFile(clean)
+        }
         version.value = version.value + 1
     }
 
