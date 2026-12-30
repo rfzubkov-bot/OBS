@@ -172,7 +172,7 @@ func handleAdminRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	var b backupFile
 	if err := json.Unmarshal(body, &b); err != nil || b.Format != backupFormat {
-		writeAdminError(w, http.StatusBadRequest, "not an OBS backup")
+		writeAdminError(w, http.StatusBadRequest, "not an ОБС backup")
 		return
 	}
 	var check struct {

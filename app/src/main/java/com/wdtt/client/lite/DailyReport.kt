@@ -31,7 +31,7 @@ class DailyReportWorker(context: Context, params: WorkerParameters) : CoroutineW
         val ctx = applicationContext
         RawLog.init(ctx)
         val body = DailyReport.collect(ctx, Date())
-        val report = "Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL} · OBS ${BuildConfig.VERSION_NAME}\n$body"
+        val report = "Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL} · ОБС ${BuildConfig.VERSION_NAME}\n$body"
         // Первый сервер, который принял отчёт, — и достаточно.
         val sent = ProfilesStore(ctx).profiles.first().any {
             ProfileStatusClient.sendReport(ctx, it.peer, it.password, report)

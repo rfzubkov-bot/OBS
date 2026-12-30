@@ -80,7 +80,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 
 /** Вход в звонок не уложился в [VkAuthWebViewManager.BACKGROUND_JOIN_TIMEOUT_MS], пока OBS был не на экране. */
-class BackgroundJoinTimeout : Exception("Вход в звонок VK не удался, пока OBS не на экране (45 с)")
+class BackgroundJoinTimeout : Exception("Вход в звонок VK не удался, пока ОБС не на экране (45 с)")
 
 data class VkTurnCreds(
     val username: String,
@@ -742,7 +742,7 @@ object VkAuthWebViewManager {
         // за 45 с (журналы «Нидерланды» 29.12), туннель всё это время лежал. Сразу VK Teams,
         // аккаунт VK — когда OBS откроют (настройка не меняется).
         if (!MainActivity.isForeground && com.wdtt.client.WhitelistProbe.status.value == com.wdtt.client.WhitelistProbe.Status.WHITELIST) {
-            com.wdtt.client.lite.RawLog.add("[VK Auth] OBS не на экране, белые списки — вход в звонок не жду, сначала VK Teams")
+            com.wdtt.client.lite.RawLog.add("[VK Auth] ОБС не на экране, белые списки — вход в звонок не жду, сначала VK Teams")
             throw BackgroundJoinTimeout()
         }
         val out = linkedMapOf<String, VkTurnCreds>()

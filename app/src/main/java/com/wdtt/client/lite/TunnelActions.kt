@@ -218,7 +218,8 @@ private suspend fun syncProfileName(
 }
 
 internal fun isAutomaticKeyName(current: String, lastServerName: String): Boolean =
-    current.isEmpty() || current == "OBS" || current.startsWith("OBS · ") || current.startsWith("OBS ") ||
+    current.isEmpty() || current == "OBS" || current.startsWith("OBS ") ||
+        current == "ОБС" || current.startsWith("ОБС · ") || current.startsWith("ОБС ") ||
         (lastServerName.isNotEmpty() && current == lastServerName)
 
 /**

@@ -128,7 +128,7 @@ open class TunnelWidgetProvider : AppWidgetProvider() {
             val trusted = TunnelManager.trustedPause.value
             views.setContentDescription(R.id.widget_button_icon, if (running || connecting || trusted != null) "Отключиться" else "Подключиться")
 
-            views.setTextViewText(R.id.widget_title, com.wdtt.client.lite.CountryFlag.withFlag(profileName.ifBlank { "OBS" }))
+            views.setTextViewText(R.id.widget_title, com.wdtt.client.lite.CountryFlag.withFlag(profileName.ifBlank { "ОБС" }))
             views.setTextViewText(
                 R.id.widget_status,
                 when {

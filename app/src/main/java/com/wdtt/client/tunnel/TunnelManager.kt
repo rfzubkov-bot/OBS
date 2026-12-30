@@ -894,7 +894,7 @@ object TunnelManager {
                         if (i >= 0 && i + 1 < cmd.size) cmd[i + 1] = SettingsStore.VK_AUTH_TEAMS
                         updateLog(
                             "vk_auth_bg_teams",
-                            "[VK Auth] Вход в звонок не удался, пока OBS не на экране — временно подключаюсь через VK Teams",
+                            "[VK Auth] Вход в звонок не удался, пока ОБС не на экране — временно подключаюсь через VK Teams",
                             1,
                             false,
                         )

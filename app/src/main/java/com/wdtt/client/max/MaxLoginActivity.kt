@@ -47,7 +47,7 @@ class MaxLoginActivity : ComponentActivity() {
         val status = TextView(this).apply {
             setPadding(32, 48, 32, 24)
             textSize = 15f
-            text = "Войдите в свой аккаунт MAX — группу для звонка OBS создаст сам и закроет это окно."
+            text = "Войдите в свой аккаунт MAX — группу для звонка ОБС создаст сам и закроет это окно."
         }
         val web = WebView(this).apply {
             settings.javaScriptEnabled = true

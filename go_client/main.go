@@ -244,6 +244,8 @@ func main() {
 	host := flag.String("turn", "", "свои TURN-адреса вместо адресов VK: IP или IP:порт через запятую")
 	port := flag.String("port", "", "переопределить порт TURN")
 	listen := flag.String("listen", "127.0.0.1:9000", "локальный адрес")
+	flag.StringVar(&olcSocks, "olc-socks", "", "канал МТС Линк: SOCKS5 olcRTC, host:port")
+	flag.IntVar(&olcBridge, "olc-bridge", 56010, "канал МТС Линк: порт моста на сервере")
 	vkHash := flag.String("vk", "", "хеши VK-звонков (через запятую)")
 	peerAddr := flag.String("peer", "", "адрес:порт VPS сервера")
 	numW := flag.Int("n", 9, "количество воркеров")
@@ -691,6 +693,11 @@ func main() {
 	workerIDCounter := 1
 
 	var prevWaitReady <-chan struct{}
+
+	if olcMode() { // канал МТС Линк: потоки VK не поднимаем
+		<-ctx.Done()
+		numGroups = 0
+	}
 
 	for g := 0; g < numGroups; g++ {
 		isFirst := (g == 0)

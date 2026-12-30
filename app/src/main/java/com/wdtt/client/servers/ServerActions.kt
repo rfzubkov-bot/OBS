@@ -46,7 +46,7 @@ object ObsLinks {
     fun qwdtt(server: OwnServer, key: ObsKey, diagKey: String = ""): String {
         fun e(v: String) = URLEncoder.encode(v, "UTF-8")
         // The profile on the user's phone is named exactly as the client in this app.
-        val name = key.label.trim().ifBlank { "OBS" }
+        val name = key.label.trim().ifBlank { "ОБС" }
         val b = StringBuilder("qwdtt://config?name=${e(name)}&peer=${e("${server.publicHost}:${server.dtlsPort}")}")
         b.append("&hashes=${e(hashes(server, key))}&workers=9&port=9000&pass=${e(key.password)}&type=obs")
         if (diagKey.isNotBlank()) b.append("&dk=${e(diagKey)}")
@@ -295,7 +295,7 @@ object ServerActions {
             id = UUID.randomUUID().toString(), name = "", peer = "", vkHashes = "",
             workersPerHash = 9, listenPort = 9000, password = "",
         )).copy(
-            name = "OBS · ${server.title}",
+            name = "ОБС · ${server.title}",
             peer = "${server.publicHost}:${server.dtlsPort}",
             vkHashes = ObsLinks.hashes(server, key),
             useGlobalHashes = false,
@@ -366,7 +366,7 @@ object ServerActions {
         ProfilesStore(context).saveProfile(
             ConnectionProfile(
                 id = UUID.randomUUID().toString(),
-                name = key.label.trim().ifBlank { "OBS · ${server.title}" },
+                name = key.label.trim().ifBlank { "ОБС · ${server.title}" },
                 peer = "${server.publicHost}:${server.dtlsPort}",
                 vkHashes = ObsLinks.hashes(server, key),
                 workersPerHash = 9, listenPort = 9000, password = key.password,
@@ -453,7 +453,7 @@ object ServerActions {
     suspend fun restore(context: Context, server: OwnServer, backupJson: String): kotlin.Result<Pair<OwnServer, Int>> {
         val o = runCatching { JSONObject(backupJson) }.getOrNull()
         if (o == null || o.optString("format") != "obs-wdtt-backup-1") {
-            return kotlin.Result.failure(IllegalStateException("Файл не является резервной копией OBS."))
+            return kotlin.Result.failure(IllegalStateException("Файл не является резервной копией ОБС."))
         }
         // Only what the server reads.
         val payload = JSONObject().apply {

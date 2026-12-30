@@ -228,7 +228,7 @@ class PersonalMax(context: Context) {
     companion object {
         /** Ключ звонка для Go-клиента (вместо хеша VK). */
         const val TURN_KEY = "personal-max"
-        const val GROUP_TITLE = "OBS"
+        const val GROUP_TITLE = "ОБС"
         private const val APPLICATION_KEY = "CNHIJPLGDIHBABABA"
         private const val DESKTOP_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36"

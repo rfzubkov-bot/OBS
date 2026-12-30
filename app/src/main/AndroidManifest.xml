@@ -28,7 +28,7 @@
         android:name=".WdttApplication"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="OBS"
+        android:label="ОБС"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
@@ -189,7 +189,7 @@
 
         <receiver
             android:name=".TunnelWidgetProvider"
-            android:label="OBS"
+            android:label="ОБС"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -202,7 +202,7 @@
 
         <receiver
             android:name=".TunnelWidgetSmallProvider"
-            android:label="OBS 1×1"
+            android:label="ОБС 1×1"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -215,7 +215,7 @@
 
         <service
             android:name=".QuickToggleTileService"
-            android:label="OBS"
+            android:label="ОБС"
             android:icon="@drawable/ic_tile_lite"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
             android:exported="true">

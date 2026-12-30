@@ -116,7 +116,7 @@ fun UpdateBanner(modifier: Modifier = Modifier) {
                     enabled = progress == null,
                     onClick = {
                         if (!AppUpdate.canInstall(context)) {
-                            AppUpdate.error.value = "Разрешите OBS устанавливать приложения и нажмите «Обновить» ещё раз."
+                            AppUpdate.error.value = "Разрешите ОБС устанавливать приложения и нажмите «Обновить» ещё раз."
                             AppUpdate.openInstallPermission(context)
                             return@ArdttButton
                         }

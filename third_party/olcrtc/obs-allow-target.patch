@@ -1,0 +1,18 @@
+diff --git a/internal/server/egress.go b/internal/server/egress.go
+index bb653f3..8cf3e54 100644
+--- a/internal/server/egress.go
++++ b/internal/server/egress.go
+@@ -439,6 +439,13 @@ func (s *Server) dial(ctx context.Context, request ConnectRequest) (net.Conn, er
+ //
+ // ai-generated: the whole function (egress hardening).
+ func (s *Server) dialDirect(ctx context.Context, request ConnectRequest) (net.Conn, error) {
++	// OBS: exactly one host:port of this host may be reached, the entrance of
++	// the OBS server. Every other private target stays refused.
++	if allowed := os.Getenv("OLCRTC_ALLOW_TARGET"); allowed != "" &&
++		net.JoinHostPort(request.Addr, strconv.Itoa(request.Port)) == allowed {
++		var d net.Dialer
++		return d.DialContext(ctx, "tcp4", allowed)
++	}
+ 	addrs, err := s.targetAddrs(ctx, "ip4", request.Addr)
+ 	if err != nil {
+ 		return nil, err

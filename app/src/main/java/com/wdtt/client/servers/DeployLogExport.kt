@@ -43,7 +43,7 @@ object DeployLogExport {
             persistentFile(context).takeIf { it.exists() }?.readLines().orEmpty()
         }
         val text = buildString {
-            appendLine("OBS $version · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
+            appendLine("ОБС $version · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine("Журнал сохранён: $now")
             appendLine()
             appendLine("===== Журнал установки =====")

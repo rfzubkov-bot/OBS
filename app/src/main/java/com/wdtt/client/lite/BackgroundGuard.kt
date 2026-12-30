@@ -49,24 +49,24 @@ object BackgroundGuard {
     internal fun hintFor(brand: Brand, batteryRestricted: Boolean): Hint {
         val text = when (brand) {
             Brand.HUAWEI, Brand.HONOR ->
-                "Настройки → Батарея → Запуск приложений → OBS: выключите «Автоматически» и включите все три " +
-                    "переключателя. Режим энергосбережения тоже закрывает OBS — выключите его."
+                "Настройки → Батарея → Запуск приложений → ОБС: выключите «Автоматически» и включите все три " +
+                    "переключателя. Режим энергосбережения тоже закрывает ОБС — выключите его."
             Brand.OPPO ->
-                "Настройки → Батарея → Управление расходом (или «Использование батареи») → OBS: разрешите работу " +
-                    "в фоне и автозапуск. В недавних приложениях закрепите OBS замочком."
+                "Настройки → Батарея → Управление расходом (или «Использование батареи») → ОБС: разрешите работу " +
+                    "в фоне и автозапуск. В недавних приложениях закрепите ОБС замочком."
             Brand.SAMSUNG ->
                 "Настройки → Батарея → Ограничения фонового использования → «Приложения без спящего режима» → " +
-                    "добавьте OBS."
+                    "добавьте ОБС."
             Brand.XIAOMI ->
-                "Настройки → Приложения → OBS: включите «Автозапуск», а в «Контроле активности» выберите " +
-                    "«Нет ограничений». В недавних приложениях закрепите OBS замочком."
+                "Настройки → Приложения → ОБС: включите «Автозапуск», а в «Контроле активности» выберите " +
+                    "«Нет ограничений». В недавних приложениях закрепите ОБС замочком."
             Brand.VIVO ->
-                "Настройки → Батарея → Высокое энергопотребление в фоне → включите OBS."
+                "Настройки → Батарея → Высокое энергопотребление в фоне → включите ОБС."
             Brand.OTHER ->
-                "Разрешите OBS работать в фоне без ограничений батареи."
+                "Разрешите ОБС работать в фоне без ограничений батареи."
         }
         val first = if (batteryRestricted) "Сначала разрешите работу без оптимизации батареи. " else ""
-        return Hint(brand, "Система закрывает OBS", first + text, batteryRestricted)
+        return Hint(brand, "Система закрывает ОБС", first + text, batteryRestricted)
     }
 
     fun batteryRestricted(context: Context): Boolean {
@@ -127,7 +127,7 @@ object BackgroundGuard {
             Brand.XIAOMI -> listOf(
                 component("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
                 component("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity")
-                    .putExtra("package_name", pkg).putExtra("package_label", "OBS"),
+                    .putExtra("package_name", pkg).putExtra("package_label", "ОБС"),
             )
             Brand.VIVO -> listOf(
                 component("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),

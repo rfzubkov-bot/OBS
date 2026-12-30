@@ -85,7 +85,7 @@ func staleAppLines(now time.Time) []string {
 	latest, stale := staleDevicesFrom(items, now)
 	lines := make([]string, 0, len(stale))
 	for _, d := range stale {
-		lines = append(lines, "«"+cleanDeviceText(d.name, 60)+"» · OBS "+d.app+" вместо "+latest+
+		lines = append(lines, "«"+cleanDeviceText(d.name, 60)+"» · ОБС "+d.app+" вместо "+latest+
 			" · был на связи "+agoText(now.Sub(time.Unix(d.lastSee, 0)))+"\n")
 	}
 	return lines

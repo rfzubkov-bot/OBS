@@ -62,21 +62,23 @@ object Mini {
         val track: Color,
         val accent: Color,
         val ok: Color,
+        /** Контур плиток и кнопок, чтобы не сливались с фоном. */
+        val edge: Color,
     )
 
     private val Light = Palette(
         bg = Color(0xFFF1F0EE), card = Color(0xFFFAFAF9), ink = Color(0xFF151515), onInk = Color.White,
         muted = Color(0xFF8B8984), line = Color(0xFFDCDAD6), track = Color(0xFFE7E5E1),
-        accent = Color(0xFFEC5A35), ok = Color(0xFF2E9E5B),
+        accent = Color(0xFFEC5A35), ok = Color(0xFF2E9E5B), edge = Color(0xFFB7B4AE),
     )
     private val Dark = Palette(
-        bg = Color(0xFF111111), card = Color(0xFF1C1C1B), ink = Color(0xFFF2F1EE), onInk = Color(0xFF111111),
+        bg = Color(0xFF111111), card = Color(0xFF222221), ink = Color(0xFFF2F1EE), onInk = Color(0xFF111111),
         muted = Color(0xFF8F8D88), line = Color(0xFF3A3936), track = Color(0xFF2B2A28),
-        accent = Color(0xFFF26A44), ok = Color(0xFF4CC27C),
+        accent = Color(0xFFF26A44), ok = Color(0xFF4CC27C), edge = Color(0xFF6A6863),
     )
 
     @Composable
-    fun palette(): Palette = Light // 2.2.71: только светлый стиль; Dark оставлен на будущее
+    fun palette(): Palette = if (androidx.compose.foundation.isSystemInDarkTheme()) Dark else Light
 
     val CardShape = RoundedCornerShape(20.dp)
 }
@@ -93,7 +95,7 @@ fun MCard(
 ) {
     val p = Mini.palette()
     var m = modifier.clip(Mini.CardShape).background(p.card)
-    if (selected) m = m.border(1.6.dp, p.ink, Mini.CardShape)
+    m = m.border(if (selected) 2.dp else 1.5.dp, if (selected) p.ink else p.edge, Mini.CardShape)
     if (onClick != null || onLongClick != null) {
         m = m.combinedClickable(role = Role.Button, onClick = { onClick?.invoke() }, onLongClick = onLongClick)
     }
@@ -176,7 +178,8 @@ fun MSegment(
 ) {
     val p = Mini.palette()
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(p.track).padding(3.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(p.track)
+            .border(1.5.dp, p.edge, RoundedCornerShape(50)).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         options.forEach { (key, title) ->
@@ -259,10 +262,11 @@ fun MChip(text: String, selected: Boolean = false, accent: Boolean = false, onCl
 fun MQuickButton(icon: ImageVector, title: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val p = Mini.palette()
     Column(
-        modifier.clip(RoundedCornerShape(18.dp)).background(p.card).clickable(role = Role.Button, onClick = onClick).padding(vertical = 10.dp),
+        modifier.clip(RoundedCornerShape(18.dp)).background(p.card)
+            .border(1.5.dp, p.edge, RoundedCornerShape(18.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(34.dp).border(1.dp, p.line, CircleShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(34.dp).border(1.5.dp, p.edge, CircleShape), contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, tint = p.ink, modifier = Modifier.size(17.dp))
         }
         Text(title, color = p.ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 5.dp), maxLines = 1)
@@ -287,7 +291,7 @@ fun MNavBar(
     ) {
         Row(
             Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(p.card)
-                .border(1.dp, p.track, RoundedCornerShape(50))
+                .border(1.5.dp, p.edge, RoundedCornerShape(50))
                 // 2.2.71: палец ведётся по панели — вкладка под ним открывается на ходу, как свайп экранов.
                 .pointerInput(items.map { it.route }) {
                     var last: String? = null
@@ -312,9 +316,9 @@ fun MNavBar(
         ) {
             items.forEach { item ->
                 val on = item.route == selectedRoute
-                val ring by animateColorAsState(if (on) p.ink else p.line, tween(220), label = "nav")
+                val ring by animateColorAsState(if (on) p.ink else p.edge, tween(220), label = "nav")
                 Box(
-                    Modifier.size(48.dp).clip(CircleShape).border(if (on) 1.8.dp else 1.dp, ring, CircleShape)
+                    Modifier.size(48.dp).clip(CircleShape).border(if (on) 2.4.dp else 1.5.dp, ring, CircleShape)
                         .clickable(role = Role.Tab) {
                             if (!on) haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
                             onSelect(item.route)

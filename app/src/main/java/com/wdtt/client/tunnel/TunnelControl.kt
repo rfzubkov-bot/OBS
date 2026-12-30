@@ -60,7 +60,7 @@ object TunnelControl {
             TunnelManager.scope.launch {
                 withContext(Dispatchers.Main) {
                     TunnelManager.cancelConnectingIfNeeded()
-                    Toast.makeText(appContext, "Android не дал запустить OBS в фоне. Откройте приложение.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(appContext, "Android не дал запустить ОБС в фоне. Откройте приложение.", Toast.LENGTH_LONG).show()
                 }
             }
         }

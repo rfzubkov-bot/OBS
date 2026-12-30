@@ -1450,7 +1450,7 @@ class TunnelService : Service() {
         // Экран блокировки: только состояние, без цифр и имени профиля.
         val public = NotificationCompat.Builder(this, TUNNEL_NOTIFICATION_CHANNEL_ID)
             .setSmallIcon(stateIcon(state))
-            .setContentTitle("OBS")
+            .setContentTitle("ОБС")
             .setContentText(NotificationFace.stateWords(state))
             .build()
         return NotificationCompat.Builder(this, TUNNEL_NOTIFICATION_CHANNEL_ID)

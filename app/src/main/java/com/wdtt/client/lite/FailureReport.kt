@@ -62,7 +62,7 @@ object FailureReport {
         val text = "Причина: ${reason.orEmpty().take(140)}. Отправьте журнал — по нему видно, что случилось."
         val n = NotificationCompat.Builder(app, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_waiting)
-            .setContentTitle("Подключение OBS оборвалось")
+            .setContentTitle("Подключение ОБС оборвалось")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(share)

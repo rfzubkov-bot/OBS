@@ -244,7 +244,7 @@ fun ProfilesScreen(settingsStore: SettingsStore) {
                 if (ordered.map { kindTab(it) }.distinct().size > 1) {
                     item(key = "kind_filter") {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("all" to "Все", "obs" to "OBS", "warp" to "WARP", "key" to "VLESS и др.").forEach { (k, t) ->
+                            listOf("all" to "Все", "obs" to "ОБС", "warp" to "WARP", "key" to "VLESS и др.").forEach { (k, t) ->
                                 if (k == "all" || ordered.any { kindTab(it) == k }) {
                                     com.wdtt.client.ui.minimal.MChip(t, selected = kindFilter == k, onClick = { kindFilter = k })
                                 }
@@ -471,7 +471,7 @@ private fun scanQr(context: Context, onText: (String?) -> Unit) {
     }
 }
 
-internal const val WARP_ABOUT = "Подключение через Cloudflare, без сервера и ключа OBS.\nПри белых списках может не работать."
+internal const val WARP_ABOUT = "Подключение через Cloudflare, без сервера и ключа ОБС.\nПри белых списках может не работать."
 
 private const val PING_MEASURING = 0L
 private const val PING_FAILED = -1L

@@ -65,7 +65,7 @@ internal fun parseQrConfig(rawText: String): ConnectionProfile? {
                 val hash = parts.drop(5).joinToString(":")
                 return ConnectionProfile(
                     id = UUID.randomUUID().toString(),
-                    name = "OBS $ip",
+                    name = "ОБС $ip",
                     peer = "$ip:$dtlsPort",
                     vkHashes = hash,
                     workersPerHash = 9,

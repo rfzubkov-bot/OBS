@@ -136,7 +136,7 @@ class UiTour {
 
 
         // Hidden log.
-        compose.onNodeWithText("OBS").performTouchInput { longClick() }
+        compose.onNodeWithText("ОБС").performTouchInput { longClick() }
         settle(8)
         shot(dir, "06_logs")
         pressBack(); settle(8)

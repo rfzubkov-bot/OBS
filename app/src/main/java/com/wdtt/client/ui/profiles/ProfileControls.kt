@@ -189,7 +189,7 @@ internal fun ProfileControls(settingsStore: SettingsStore, profile: ConnectionPr
             }
             MiniSwitchRow(
                 "Режим RAW",
-                if (obsRaw) "ключи OBS без WireGuard — меньше нагрузка" else "ключи OBS через WireGuard",
+                if (obsRaw) "ключи ОБС без WireGuard — меньше нагрузка" else "ключи ОБС через WireGuard",
                 obsRaw,
             ) { on ->
                 scope.launch {

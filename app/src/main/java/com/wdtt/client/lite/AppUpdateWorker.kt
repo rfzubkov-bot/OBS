@@ -126,7 +126,7 @@ class AppUpdateWorker(context: Context, params: WorkerParameters) : CoroutineWor
             ) return
             val nm = context.getSystemService(NotificationManager::class.java)
             if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-                nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Обновления OBS", NotificationManager.IMPORTANCE_DEFAULT))
+                nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Обновления ОБС", NotificationManager.IMPORTANCE_DEFAULT))
             }
             val pi = PendingIntent.getActivity(
                 context, NOTIFICATION_ID, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -151,7 +151,7 @@ class AppUpdateWorker(context: Context, params: WorkerParameters) : CoroutineWor
         val release = check.release
         if (!AppUpdate.canInstall(ctx)) {
             notify(
-                ctx, "Доступно обновление OBS ${release.version}",
+                ctx, "Доступно обновление ОБС ${release.version}",
                 "Откройте приложение и разрешите установку обновлений.",
                 Intent(ctx, MainActivity::class.java),
             )

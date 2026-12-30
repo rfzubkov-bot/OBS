@@ -258,7 +258,7 @@ object WhitelistProbe {
         TunnelWidgetProvider.refresh(context)
         when {
             next == Status.WHITELIST ->
-                RawLog.add("[СЕТЬ] Оператор включил белые списки: открыт только VK и разрешённые сайты, OBS работает через VK")
+                RawLog.add("[СЕТЬ] Оператор включил белые списки: открыт только VK и разрешённые сайты, ОБС работает через VK")
             prev == Status.WHITELIST ->
                 RawLog.add("[СЕТЬ] Белые списки сняты: интернет снова открыт")
         }

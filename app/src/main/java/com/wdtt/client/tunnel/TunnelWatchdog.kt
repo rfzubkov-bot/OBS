@@ -95,7 +95,7 @@ object TunnelWatchdog {
         if (!NotificationHelper.hasPostNotificationsPermission(context)) return
         NotificationHelper.ensureAuxChannel(
             context, BATTERY_CHANNEL, "Работа в фоне",
-            "Напоминание, если система может заморозить OBS ночью",
+            "Напоминание, если система может заморозить ОБС ночью",
         )
         val open = runCatching {
             Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
@@ -110,12 +110,12 @@ object TunnelWatchdog {
         val n = NotificationCompat.Builder(context, BATTERY_CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_connected)
             .setContentTitle("VPN может отключаться ночью")
-            .setContentText("Разрешите OBS работать в фоне без ограничений батареи.")
+            .setContentText("Разрешите ОБС работать в фоне без ограничений батареи.")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
-                    "Система может заморозить OBS, и VPN не поднимется сам после пропажи сети. " +
+                    "Система может заморозить ОБС, и VPN не поднимется сам после пропажи сети. " +
                         "Нажмите и разрешите работу без оптимизации батареи. На vivo ещё: " +
-                        "Настройки → Батарея → Высокое энергопотребление в фоне → OBS."
+                        "Настройки → Батарея → Высокое энергопотребление в фоне → ОБС."
                 )
             )
             .setContentIntent(pi)

@@ -38,7 +38,7 @@ object NotificationHelper {
         }
         val channel = NotificationChannel(
             TUNNEL_CHANNEL_ID,
-            "OBS Туннель",
+            "ОБС Туннель",
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
             description = "Статус VPN-туннеля и переподключение"
@@ -56,10 +56,10 @@ object NotificationHelper {
         if (manager.getNotificationChannel(QUIET_CHANNEL_ID) != null) return
         val channel = NotificationChannel(
             QUIET_CHANNEL_ID,
-            "OBS работает (без уведомления)",
+            "ОБС работает (без уведомления)",
             NotificationManager.IMPORTANCE_MIN,
         ).apply {
-            description = "Когда уведомление о подключении выключено в настройках OBS"
+            description = "Когда уведомление о подключении выключено в настройках ОБС"
             setShowBadge(false)
             lockscreenVisibility = android.app.Notification.VISIBILITY_SECRET
             setSound(null, null)

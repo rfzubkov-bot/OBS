@@ -25,6 +25,7 @@ import (
 
 func main() {
 	listen := flag.String("listen", "0.0.0.0:56000", "DTLS адрес")
+	olcBridgeAddr := flag.String("olc-bridge", "", "мост канала МТС Линк, например 127.0.0.1:56010 (пусто — выключен)")
 	listenDirect := flag.String("listen-direct", "", "адрес для клиентов без DTLS (RTP-obfs AEAD напрямую); пусто = выключено")
 	listenRaw := flag.String("listen-raw", "", "адрес для raw-IP клиентов без WireGuard (свой TUN/NAT); пусто = выключено")
 	adminListen := flag.String("admin-listen", "", "HTTPS адрес admin API; пусто = выключено")
@@ -226,6 +227,20 @@ func main() {
 	context.AfterFunc(ctx, func() { listener.Close() })
 
 	wgEndpoint := fmt.Sprintf("127.0.0.1:%d", *wgPort)
+
+	if *olcBridgeAddr != "" {
+		var ports []int
+		for _, a := range []string{*listen, *listenDirect, *listenRaw} {
+			if u, err := net.ResolveUDPAddr("udp", a); a != "" && err == nil {
+				ports = append(ports, u.Port)
+			}
+		}
+		if _, err := startOlcBridge(ctx, *olcBridgeAddr, ports); err != nil {
+			log.Printf("[МТС ЛИНК] мост не открылся: %v", err)
+		} else {
+			log.Printf("   МОСТ МТС Линк: %s", *olcBridgeAddr)
+		}
+	}
 
 	log.Printf("   DTLS: %s | WG: %s | NAT: %s", *listen, wgEndpoint, natType)
 	log.Printf("   WRAP: password HKDF + RTP AEAD | keys: %d", serverWrapKeys.Count())

@@ -1331,7 +1331,7 @@ private fun KeyDevices(key: ObsKey, onUnbind: (String) -> Unit, onRename: (Strin
                     else -> "ещё не подключалось"
                 }
                 val traffic = d?.let { " · ↓ ${bytes(it.downBytes)} · ↑ ${bytes(it.upBytes)}" }.orEmpty()
-                val app = d?.app?.takeIf { it.isNotBlank() }?.let { " · OBS $it" }
+                val app = d?.app?.takeIf { it.isNotBlank() }?.let { " · ОБС $it" }
                     ?: if (d?.model.isNullOrBlank() && id != thisDevice) " · ${guess.second}" else ""
                 Text(seen + traffic + app, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 // 2.2.71: живые потоки и последняя сводка телефона (сервер 2.2.71+).
@@ -1450,7 +1450,7 @@ private fun KeySheet(server: OwnServer, key: ObsKey, diagKey: String, onDismiss:
         val qr = rememberQrCode(wdtt)
         qr.bitmap?.let { ArdttQrCode(it, modifier = Modifier.padding(horizontal = 40.dp)) }
         val link = wdtt
-        ArdttCopyRow(label = "Ключ", value = link, onCopy = { copy(context, "OBS", link); note = "Ключ скопирован."; noteBad = false }, onShare = { share(context, link) })
+        ArdttCopyRow(label = "Ключ", value = link, onCopy = { copy(context, "ОБС", link); note = "Ключ скопирован."; noteBad = false }, onShare = { share(context, link) })
 
         ArdttInlineFactRow("Срок", if (key.expiresAt > 0) "до ${dateText(key.expiresAt)}" else "без срока")
         ArdttInlineFactRow("Устройства", "${key.deviceIds.size} из ${key.maxDevices} · в сети ${key.activeDevices}")

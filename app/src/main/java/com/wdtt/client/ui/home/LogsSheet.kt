@@ -129,7 +129,7 @@ fun LogsSheet(onDismiss: () -> Unit) {
                 enabled = lines.isNotEmpty(),
                 onClick = {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("Журнал OBS", lines.joinToString("\n")))
+                    cm.setPrimaryClip(ClipData.newPlainText("Журнал ОБС", lines.joinToString("\n")))
                     haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
                     Toast.makeText(context, if (errorsOnly) "Строки с ошибками скопированы." else "Журнал скопирован.", Toast.LENGTH_SHORT).show()
                 },
@@ -230,7 +230,7 @@ private fun EnergySheet(onDismiss: () -> Unit) {
                 variant = ArdttButtonVariant.Tonal,
                 onClick = {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("Энергия OBS", com.wdtt.client.lite.EnergyStats.csv(context)))
+                    cm.setPrimaryClip(ClipData.newPlainText("Энергия ОБС", com.wdtt.client.lite.EnergyStats.csv(context)))
                     haptics.perform(com.wdtt.client.ui.motion.Haptic.Confirm)
                     Toast.makeText(context, "Статистика скопирована.", Toast.LENGTH_SHORT).show()
                 },

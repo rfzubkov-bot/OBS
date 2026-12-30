@@ -68,7 +68,7 @@ class QuickToggleTileService : TileService() {
                         } else {
                             Toast.makeText(
                                 this@QuickToggleTileService,
-                                "Разрешите OBS создать VPN-подключение",
+                                "Разрешите ОБС создать VPN-подключение",
                                 Toast.LENGTH_LONG,
                             ).show()
                             openVpnPermissionActivity()
@@ -96,7 +96,7 @@ class QuickToggleTileService : TileService() {
         // ACTIVE, not UNAVAILABLE: the system ignores taps on an unavailable tile,
         // so a tile stuck in «Подключение…» could not be switched off.
         tile.state = Tile.STATE_ACTIVE
-        tile.label = "OBS"
+        tile.label = "ОБС"
         if (Build.VERSION.SDK_INT >= 29) {
             tile.subtitle = "Подключение…"
         }
@@ -107,13 +107,13 @@ class QuickToggleTileService : TileService() {
         val tile = qsTile ?: return
         if (running) {
             tile.state = Tile.STATE_ACTIVE
-            tile.label = "OBS"
+            tile.label = "ОБС"
             if (Build.VERSION.SDK_INT >= 29) {
                 tile.subtitle = "Активен"
             }
         } else {
             tile.state = Tile.STATE_INACTIVE
-            tile.label = "OBS"
+            tile.label = "ОБС"
             if (Build.VERSION.SDK_INT >= 29) {
                 tile.subtitle = "Отключен"
             }

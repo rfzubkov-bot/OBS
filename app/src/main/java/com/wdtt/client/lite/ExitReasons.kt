@@ -66,7 +66,7 @@ object ExitReasons {
                 val proc = info.processName.substringAfter(app.packageName).ifEmpty { "приложение" }
                 val fg = info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE
                 RawLog.add(
-                    "[СИСТЕМА] Android остановил OBS (${fmt.format(Date(info.timestamp))}, $proc): " +
+                    "[СИСТЕМА] Android остановил ОБС (${fmt.format(Date(info.timestamp))}, $proc): " +
                         describe(info.reason, fg, info.description) +
                         when (UptimeLog.wasOn(app, info.timestamp)) {
                             true -> " · VPN был включён"

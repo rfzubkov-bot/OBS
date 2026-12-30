@@ -45,9 +45,9 @@ fun WhitelistsSheet(details: WhitelistProbe.Details, onDismiss: () -> Unit) {
         if (details.unavailable.isNotEmpty()) Line("Не открываются", details.unavailable.joinToString(", "))
         Text(
             if (whitelist)
-                "Оператор пропускает только разрешённые сайты. OBS работает через сервисы VK — они в белых списках, поэтому подключение продолжает работать."
+                "Оператор пропускает только разрешённые сайты. ОБС работает через сервисы VK — они в белых списках, поэтому подключение продолжает работать."
             else
-                "Интернет в этой сети открыт. OBS работает как обычно.",
+                "Интернет в этой сети открыт. ОБС работает как обычно.",
             style = MaterialTheme.typography.bodyMedium,
             color = scheme.onSurfaceVariant,
         )

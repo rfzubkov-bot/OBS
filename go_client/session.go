@@ -229,7 +229,12 @@ func RunSession(
 	if tp.Direct {
 		// 2.2.9: прямой маршрут — обычный UDP-сокет прямо к серверу, без VK.
 		turnAddr = "напрямую"
-		relay, err = listenDirectUDP(peer)
+		if olcMode() {
+			turnAddr = "МТС Линк"
+			relay, err = dialOlc(ctx, peer)
+		} else {
+			relay, err = listenDirectUDP(peer)
+		}
 		if err != nil {
 			return false, err
 		}

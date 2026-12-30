@@ -150,7 +150,7 @@ func serveAPIProxy(ctx context.Context, listenAddr string, target netip.AddrPort
 			// 2.2.63: порт 127.0.0.1 открыт любому приложению телефона — пускаем только с ключом OBS.
 			head, ok := checkAPIKey(local, apiProxyKey)
 			if !ok {
-				log.Printf("[API] Запрос без ключа OBS отклонён (чужое приложение?)")
+				log.Printf("[API] Запрос без ключа ОБС отклонён (чужое приложение?)")
 				io.WriteString(local, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 				return
 			}

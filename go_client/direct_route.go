@@ -92,7 +92,7 @@ func directHold(fails int) time.Duration {
 // startDirectRoute запускает прямые потоки и переключатель (только rawtun).
 func startDirectRoute(ctx context.Context, tp *TurnParams, peer *net.UDPAddr, d *Dispatcher,
 	deviceID, password string, stats *Stats, configCh chan<- string) {
-	if !directRouteEnabled() || !tp.RawMode || len(tp.WrapKey) != wrapKeyLen || peer == nil {
+	if !(directRouteEnabled() || olcMode()) || !tp.RawMode || len(tp.WrapKey) != wrapKeyLen || peer == nil {
 		return
 	}
 	dtp := *tp
@@ -100,6 +100,11 @@ func startDirectRoute(ctx context.Context, tp *TurnParams, peer *net.UDPAddr, d 
 	log.Printf("[МАРШРУТ] Прямой маршрут включён: пробую сервер напрямую, VK — запасной путь")
 	for i := 1; i <= directWorkersCount; i++ {
 		go directWorkerLoop(ctx, &dtp, peer, d, directWorkerBase+i, deviceID, password, stats, configCh)
+	}
+	if olcMode() {
+		// Других путей нет: переключатель не нужен, трафик идёт по этим потокам.
+		d.SetRoute(true)
+		return
 	}
 	r := newDirectRoute(d)
 	if stats != nil {
@@ -116,6 +121,9 @@ var whitelistMode atomic.Bool
 
 // setWhitelistMode — команда приложения; возвращает true, если состояние сменилось.
 func setWhitelistMode(on bool) bool {
+	if olcMode() { // МТС Линк сам из белых списков: потоки не выключаем.
+		return false
+	}
 	if whitelistMode.Swap(on) == on {
 		return false
 	}

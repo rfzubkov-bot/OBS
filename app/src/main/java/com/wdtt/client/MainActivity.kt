@@ -117,8 +117,8 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settingsStore = remember { SettingsStore(this) }
-            // 2.2.71: один светлый минималистичный стиль, без тёмной темы.
-            ArdttTheme(themeMode = "light") {
+            // Светлая или тёмная тема — по настройке телефона.
+            ArdttTheme(themeMode = "system") {
                 AppRoot(settingsStore = settingsStore)
             }
         }

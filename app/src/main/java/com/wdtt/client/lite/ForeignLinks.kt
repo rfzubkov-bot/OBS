@@ -143,7 +143,7 @@ object ForeignLinks {
         val local = parts.getOrNull(3)?.toIntOrNull() ?: 9000
         val password = parts[4]
         if (host.isBlank() || password.isBlank()) return null
-        return obsProfile(fragmentName ?: "OBS $host", host, dtls, password, parts.drop(5).joinToString(":"), local)
+        return obsProfile(fragmentName ?: "ОБС $host", host, dtls, password, parts.drop(5).joinToString(":"), local)
     }
 
     /** RtpTun «protected» key. */

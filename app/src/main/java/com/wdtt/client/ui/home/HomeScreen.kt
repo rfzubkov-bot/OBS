@@ -267,7 +267,8 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(Modifier.fillMaxWidth().widthIn(max = 460.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("OBS", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = mini.ink)
+            Text("ОБС", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = mini.ink)
+            Text("  обход белых списков", style = MaterialTheme.typography.bodyMedium, color = mini.muted)
         }
 
         // Главная кнопка: одна, включает и выключает VPN (кольцо этапов подключения — в ней).
@@ -288,7 +289,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
             // Чашка кофе — аккуратно справа от кнопки пуска.
             Box(
                 Modifier.align(Alignment.BottomEnd).size(44.dp).clip(CircleShape).background(mini.card)
-                    .border(1.dp, mini.line, CircleShape).clickable { donateOpen = true }
+                    .border(1.5.dp, mini.edge, CircleShape).clickable { donateOpen = true }
                     .semantics { contentDescription = "Кофе разработчику" },
                 contentAlignment = Alignment.Center,
             ) {
@@ -389,7 +390,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    "Если OBS выручает — можно угостить разработчика кофе. Нажмите «Перевести» и выберите свой банк или отсканируйте QR в приложении банка (СБП).",
+                    "Если ОБС выручает — можно угостить разработчика кофе. Нажмите «Перевести» и выберите свой банк или отсканируйте QR в приложении банка (СБП).",
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
@@ -404,7 +405,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "Спасибо, что пользуетесь OBS 💙",
+                    "Спасибо, что пользуетесь ОБС 💙",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -422,7 +423,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
             onDismissRequest = { com.wdtt.client.lite.CrashLog.clear(context); crash = null },
             confirmAction = com.wdtt.client.ui.components.surface.ArdttDialogAction("Скопировать", onClick = {
                 val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("Ошибка OBS", text))
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Ошибка ОБС", text))
                 Toast.makeText(context, "Текст ошибки скопирован.", Toast.LENGTH_SHORT).show()
                 com.wdtt.client.lite.CrashLog.clear(context)
                 crash = null
