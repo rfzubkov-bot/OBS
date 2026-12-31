@@ -535,7 +535,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter) 
 		isMainPass := password != "" && password == db.MainPassword
 		entry, isGenPass := db.Passwords[password]
 		valid := isMainPass || (isGenPass && !isPasswordExpired(entry))
-		if valid && isGenPass && entry.IsDeactivated {
+		if valid && isGenPass && keyBlocked(entry) {
 			noteReject("ключ отключён", entry.Label, deviceID)
 			dbMutex.Unlock()
 			clientConn.Write([]byte("DENIED:deactivated"))
@@ -600,7 +600,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter) 
 		dbMutex.Lock()
 		isMainPass := password != "" && password == db.MainPassword
 		entry, isGenPass := db.Passwords[password]
-		valid := isMainPass || (isGenPass && !isPasswordExpired(entry) && !entry.IsDeactivated)
+		valid := isMainPass || (isGenPass && !isPasswordExpired(entry) && !keyBlocked(entry))
 		bound := isMainPass
 		if valid && isGenPass {
 			bound = entry.DeviceID == deviceID
@@ -640,6 +640,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter) 
 	}
 	untrackCredential := trackCredentialConnection(password, deviceID, clientConn)
 	defer untrackCredential()
+	clientConn = limitConn(clientConn, password)
 
 	dlWorker := router.register(assignedIP, clientConn, deviceID, connGenField(parts))
 	if dlWorker == nil {

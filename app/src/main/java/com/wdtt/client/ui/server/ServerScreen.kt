@@ -503,6 +503,33 @@ private fun DeployForm(initial: OwnServer?, onDeployed: (OwnServer) -> Unit, onC
         Hint("С доменом ключи клиентов не меняются при переезде на другой сервер.\nБесплатный домен и токен выдаёт сайт duckdns.org.")
         Hint("Звонок VK создаётся после установки, при входе в аккаунт VK.")
         ServerDnsChoice(dns) { dns = it }
+        var checking by remember { mutableStateOf(false) }
+        var report by remember { mutableStateOf<SshDeployer.Result?>(null) }
+        ArdttButton(
+            text = "Проверить сервер",
+            variant = ArdttButtonVariant.Outlined,
+            busy = checking,
+            enabled = !checking && !busy && !running && host.isNotBlank() && portOk &&
+                (if (useKey) privateKey.isNotBlank() else password.isNotBlank()),
+            onClick = {
+                checking = true
+                report = null
+                val probe = (initial ?: OwnServer()).copy(
+                    host = host.trim(), sshPort = port.toIntOrNull()?.coerceIn(1, 65535) ?: 22,
+                    sshLogin = login.ifBlank { "root" }, sshPassword = password,
+                    sshPrivateKey = if (useKey) privateKey else "", sshKeyPassphrase = if (useKey) passphrase else "",
+                    instance = if (separate) "obs" else "",
+                    dtlsPort = base ?: 57000, wgPort = (base ?: 57000) + 1,
+                    adminPort = (base ?: 57000) + 2, rawPort = (base ?: 57000) + 3,
+                )
+                ServerActions.appScope.launch {
+                    report = SshDeployer.check(context, probe)
+                    checking = false
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        report?.let { Hint(it.message, if (it.ok) Color.Unspecified else Bad) }
         val lastError by ServerActions.deployError.collectAsState()
         (error ?: lastError?.takeIf { !running })?.let { Hint(it, Bad); LogButtons() }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1500,6 +1527,10 @@ private fun KeySheet(server: OwnServer, key: ObsKey, diagKey: String, onDismiss:
         ArdttInlineFactRow("Срок", if (key.expiresAt > 0) "до ${dateText(key.expiresAt)}" else "без срока")
         ArdttInlineFactRow("Устройства", "${key.deviceIds.size} из ${key.maxDevices} · в сети ${key.activeDevices}")
         ArdttInlineFactRow("Трафик", "↓ ${bytes(key.downBytes)} · ↑ ${bytes(key.upBytes)}")
+        if (key.quotaBytes > 0) {
+            ArdttInlineFactRow("Израсходовано", "${bytes(key.quotaUsed)} из ${bytes(key.quotaBytes)}")
+            if (key.quotaUsed >= key.quotaBytes) Hint("Лимит трафика израсходован: клиент не подключается.", Bad)
+        }
         KeyDevices(server, key, onUnbind = { id ->
             act("Устройство отвязано.\nЕго место свободно для другого устройства.", { AdminApi.unbindDevice(server, key.password, id) })
         }, onRename = { id, name ->
@@ -1560,6 +1591,32 @@ private fun KeySheet(server: OwnServer, key: ObsKey, diagKey: String, onDismiss:
                 ArdttChoiceChip(label = n.toString(), selected = n == key.maxDevices, enabled = true, onClick = {
                     act("Число устройств изменено.", { AdminApi.updateKey(server, key.password, maxDevices = n) })
                 }, modifier = Modifier.weight(1f))
+            }
+        }
+
+        Text("Лимит трафика, ГБ", style = MaterialTheme.typography.titleSmall)
+        if (!key.limitsSupported) {
+            Hint("Лимиты трафика и скорости работают после «Обновить сервер».")
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0, 10, 50, 100, 500).forEach { gb ->
+                    ArdttChoiceChip(label = if (gb == 0) "Нет" else gb.toString(), selected = key.quotaBytes == gb * (1L shl 30), enabled = true, onClick = {
+                        act("Лимит трафика изменён.", { AdminApi.updateKey(server, key.password, quotaGb = gb) })
+                    }, modifier = Modifier.weight(1f))
+                }
+            }
+            if (key.quotaBytes > 0) {
+                ArdttButton(text = "Обнулить расход", variant = ArdttButtonVariant.Tonal, size = ArdttButtonSize.Compact, onClick = {
+                    act("Отсчёт лимита начат заново.", { AdminApi.updateKey(server, key.password, resetQuota = true) })
+                })
+            }
+            Text("Скорость, Мбит/с", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0, 5, 10, 20, 50).forEach { mbit ->
+                    ArdttChoiceChip(label = if (mbit == 0) "Нет" else mbit.toString(), selected = key.speedMbit == mbit, enabled = true, onClick = {
+                        act("Скорость изменена.", { AdminApi.updateKey(server, key.password, speedMbit = mbit) })
+                    }, modifier = Modifier.weight(1f))
+                }
             }
         }
 

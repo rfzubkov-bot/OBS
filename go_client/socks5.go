@@ -118,7 +118,7 @@ func runSocks5Server(ctx context.Context, listenAddr string, tnet *netstack.Net,
 	}()
 
 	log.Printf("[SOCKS] listening %s", listenAddr)
-	err = server.Serve(ln)
+	err = serveProxyPort(ctx, ln, server.ServeConn, newHTTPProxy(dialIPv4Only(tnet), authEnabled, username, password))
 	if ctx.Err() != nil {
 		return nil
 	}

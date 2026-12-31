@@ -88,6 +88,8 @@ func authRejectReason(e *PasswordEntry) string {
 		return "неверный пароль"
 	case isPasswordExpired(e):
 		return "срок закончился"
+	case quotaExceeded(e):
+		return "израсходован лимит трафика"
 	case e.IsDeactivated:
 		return "ключ отключён"
 	}

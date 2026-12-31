@@ -113,6 +113,9 @@ type adminPasswordView struct {
 	IsDeactivated bool     `json:"is_deactivated"`
 	DownBytes     int64    `json:"down_bytes"`
 	UpBytes       int64    `json:"up_bytes"`
+	QuotaBytes    int64    `json:"quota_bytes"`
+	QuotaUsed     int64    `json:"quota_used"`
+	SpeedMbit     int      `json:"speed_mbit"`
 	ActiveDevices int      `json:"active_devices"`
 	Warp          bool     `json:"warp"`
 	// Устройства ключа: модель, версия приложения, онлайн, последний вход.
@@ -154,6 +157,9 @@ func toAdminPasswordView(pass string, entry *PasswordEntry) adminPasswordView {
 		IsDeactivated: entry.IsDeactivated,
 		DownBytes:     entry.DownBytes,
 		UpBytes:       entry.UpBytes,
+		QuotaBytes:    entry.QuotaBytes,
+		QuotaUsed:     quotaUsed(entry),
+		SpeedMbit:     entry.SpeedMbit,
 		ActiveDevices: active,
 		Warp:          entry.Warp,
 		Devices:       deviceViews(deviceIDs),
@@ -369,7 +375,34 @@ func handleAdminUpdatePassword(w http.ResponseWriter, r *http.Request) {
 		entry.ExpiresAt = time.Now().Add(time.Duration(parsed) * 24 * time.Hour).Unix()
 	}
 
+	if r.Form.Has("quota_gb") {
+		gb, err := strconv.Atoi(r.FormValue("quota_gb"))
+		if err != nil || gb < 0 || gb > 100000 {
+			dbMutex.Unlock()
+			writeAdminError(w, http.StatusBadRequest, "quota_gb must be between 0 and 100000")
+			return
+		}
+		if entry.QuotaBytes == 0 && gb > 0 {
+			entry.QuotaBase = entry.DownBytes + entry.UpBytes // отсчёт с включения лимита
+		}
+		entry.QuotaBytes = int64(gb) << 30
+	}
+	if r.FormValue("reset_quota") == "1" {
+		entry.QuotaBase = entry.DownBytes + entry.UpBytes
+	}
+	if r.Form.Has("speed_mbit") {
+		mbit, err := strconv.Atoi(r.FormValue("speed_mbit"))
+		if err != nil || mbit < 0 || mbit > 10000 {
+			dbMutex.Unlock()
+			writeAdminError(w, http.StatusBadRequest, "speed_mbit must be between 0 and 10000")
+			return
+		}
+		entry.SpeedMbit = mbit
+		setKeySpeed(pass, mbit)
+	}
+
 	saveDB()
+	enforceQuotasLocked()
 	view := toAdminPasswordView(pass, entry)
 	dbMutex.Unlock()
 

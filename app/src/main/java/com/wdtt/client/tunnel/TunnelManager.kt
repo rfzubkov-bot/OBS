@@ -679,6 +679,12 @@ object TunnelManager {
                 val turnTransport = SettingsStore.normalizeTurnTransport(params.turnTransport)
                 cmd.add("-turn-transport")
                 cmd.add(turnTransport)
+                if (turnTransport != SettingsStore.TURN_TRANSPORT_UDP &&
+                    kotlinx.coroutines.runBlocking { com.wdtt.client.lite.LiteSettings(appContext).turnSplit.first() }
+                ) {
+                    cmd.add("-turn-split")
+                    com.wdtt.client.lite.RawLog.add("[СЕТЬ] TURN по TCP: дробление первого запроса (эксперимент)")
+                }
                 val turnHosts = params.turnHosts.trim()
                 if (turnHosts.isNotEmpty()) {
                     cmd.add("-turn")
@@ -753,7 +759,10 @@ object TunnelManager {
                     }
                     else -> {
                         cmd.add("socks")
-                        val socks = params.socksListenAddress
+                        val lan = params.socksAuthEnabled &&
+                            kotlinx.coroutines.runBlocking { com.wdtt.client.lite.LiteSettings(appContext).lanProxy.first() }
+                        // Для своей сети порт открыт наружу — только с логином и паролем.
+                        val socks = if (lan) "0.0.0.0:${params.socksPort}" else params.socksListenAddress
                         cmd.add("-socks")
                         cmd.add(socks)
                         if (params.socksAuthEnabled) {

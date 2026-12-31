@@ -204,6 +204,7 @@ func statsLoop(ctx context.Context, configDir string) {
 			// Пишем server.log и периодически сохраняем БД на диск
 			dbMutex.Lock()
 			flushRawDeviceTrafficLocked()
+			enforceQuotasLocked()
 			numPasswords := len(db.Passwords)
 			numDevices := len(db.Devices)
 			saveTicks++

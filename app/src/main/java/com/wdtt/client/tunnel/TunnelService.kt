@@ -78,6 +78,7 @@ class TunnelService : Service() {
         com.wdtt.client.lite.NetCallbackStats.resubscribe = { android.os.Handler(mainLooper).post { resubscribeNetwork() } }
         setupScreenStateReceiver()
         cellWatcher.start()
+        RestartTimer.start(applicationContext)
         TunnelManager.scope.launch {
             com.wdtt.client.lite.LiteSettings(applicationContext).sleepMode
                 .distinctUntilChanged()

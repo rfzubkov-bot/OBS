@@ -57,6 +57,9 @@ internal fun ProfileControls(settingsStore: SettingsStore, profile: ConnectionPr
     val dns by settingsStore.vpnDns.collectAsStateWithLifecycle("server")
     val obsRaw by lite.obsRaw.collectAsStateWithLifecycle(true)
     val weakPause by lite.pauseOnWeak.collectAsStateWithLifecycle(true)
+    val turnSplit by lite.turnSplit.collectAsStateWithLifecycle(false)
+    val lanProxy by lite.lanProxy.collectAsStateWithLifecycle(false)
+    val restartHours by lite.restartHours.collectAsStateWithLifecycle(0)
     var logsOpen by remember { mutableStateOf(false) }
     var sitesOpen by remember { mutableStateOf(false) }
     val phoneStateAsk = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -235,6 +238,38 @@ internal fun ProfileControls(settingsStore: SettingsStore, profile: ConnectionPr
                     phoneStateAsk.launch(android.Manifest.permission.READ_PHONE_STATE)
                 }
             }
+            MiniSwitchRow(
+                "Дробить запрос TURN",
+                "эксперимент: только TCP, может помочь, когда оператор не пускает",
+                turnSplit,
+            ) { on ->
+                scope.launch {
+                    lite.saveTurnSplit(on)
+                    if (running) com.wdtt.client.TunnelControl.restart(context)
+                }
+            }
+            MiniSwitchRow(
+                "Прокси для своей сети",
+                if (lanProxy) "телефон раздаёт интернет через сервер; самому телефону VPN не включается"
+                else "для телевизора и ноутбука, вместо VPN на телефоне",
+                lanProxy,
+            ) { on ->
+                scope.launch {
+                    lite.saveLanProxy(on)
+                    if (running) com.wdtt.client.TunnelControl.restart(context)
+                }
+            }
+            if (lanProxy) LanProxyCard(settingsStore)
+            com.wdtt.client.ui.minimal.MLabel("Переподключать по таймеру", modifier = Modifier.padding(top = 12.dp))
+            com.wdtt.client.ui.minimal.MSegment(
+                options = listOf("0" to "Нет", "1" to "1 ч", "3" to "3 ч", "6" to "6 ч", "12" to "12 ч"),
+                selected = restartHours.toString(),
+                onSelect = {
+                    haptics.perform(com.wdtt.client.ui.motion.Haptic.Click)
+                    scope.launch { lite.saveRestartHours(it.toInt()) }
+                },
+                modifier = Modifier.padding(top = 6.dp),
+            )
             }
             }
         }
@@ -247,4 +282,31 @@ internal fun ProfileControls(settingsStore: SettingsStore, profile: ConnectionPr
     }
     if (logsOpen) LogsSheet(onDismiss = { logsOpen = false })
     if (sitesOpen) SiteCheckSheet(onDismiss = { sitesOpen = false })
+}
+
+/** Адрес и пароль прокси для других устройств этой сети. */
+@Composable
+private fun LanProxyCard(settingsStore: SettingsStore) {
+    val port by settingsStore.socksPort.collectAsStateWithLifecycle(SettingsStore.DEFAULT_SOCKS_PORT)
+    val user by settingsStore.socksUsername.collectAsStateWithLifecycle("")
+    val pass by settingsStore.socksPassword.collectAsStateWithLifecycle("")
+    val addresses = remember {
+        runCatching {
+            java.net.NetworkInterface.getNetworkInterfaces().toList()
+                .filter { it.isUp && !it.name.startsWith("tun") }
+                .flatMap { it.inetAddresses.toList() }
+                .filter { it is java.net.Inet4Address && it.isSiteLocalAddress }
+                .mapNotNull { it.hostAddress }
+        }.getOrDefault(emptyList())
+    }
+    androidx.compose.foundation.text.selection.SelectionContainer {
+        Text(
+            "Адрес: ${addresses.joinToString().ifEmpty { "нет локальной сети (Wi-Fi или точка доступа)" }}\n" +
+                "Порт: $port (HTTP или SOCKS5)\n" +
+                (if (pass.isEmpty()) "Логин и пароль появятся после подключения." else "Логин: $user\nПароль: $pass") +
+                "\nВключайте только в своей сети: внутри неё прокси не шифрует трафик.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }

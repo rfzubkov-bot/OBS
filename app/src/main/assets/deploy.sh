@@ -8,7 +8,9 @@
 #  DTLS: порт 56000
 # ==============================================================================
 set -uo pipefail
-trap 'rm -f /tmp/wdtt-admin.token /tmp/wdtt-main.password /tmp/wdtt-bot.token' EXIT
+trap on_exit EXIT
+trap 'exit 1' HUP INT TERM
+on_exit() { rm -f /tmp/wdtt-admin.token /tmp/wdtt-main.password /tmp/wdtt-bot.token; }
 
 readonly SCRIPT_VERSION="3.2"
 # WDTT_INSTANCE=obs — отдельная установка рядом с другим WDTT: свои сервис,
@@ -610,9 +612,11 @@ start_wdtt() {
 
     systemctl restart ${SVC}
 
-    sleep 2
+    # Restart=always: падающий сервер на миг выглядит active, поэтому смотрим и на перезапуски.
+    sleep 6
     local status
     status=$(systemctl is-active ${SVC} 2>/dev/null || echo "unknown")
+    [ "$(systemctl show -p NRestarts --value ${SVC} 2>/dev/null || echo 0)" -gt 0 ] 2>/dev/null && status="restarting"
 
     prog 1.0 "Готово!"
 
@@ -620,6 +624,8 @@ start_wdtt() {
     echo "══════════════════════════════════════════════════════════════"
 
     if [ "$status" = "active" ]; then
+        rm -f "$ROLLBACK_DIR/pending"
+        ROLLBACK_ARMED=0
         echo "✅ Деплой успешно завершён!"
         echo "WDTT_DEPLOY_OK"
         echo "   NAT:  MASQUERADE (стандартный)"
@@ -631,6 +637,7 @@ start_wdtt() {
         echo "   Последние логи:"
         journalctl -u ${SVC} -n 7 --no-pager 2>/dev/null | sed 's/^/   >> /'
         echo "WDTT_DEPLOY_SERVICE_FAILED"
+        [ "$ROLLBACK_ARMED" = 1 ] && exit 1
     fi
 
     echo "   Логи:   journalctl -u ${SVC} -f"
@@ -682,6 +689,119 @@ do_status() {
     fi
 }
 
+# ─── Копия прежней версии и откат (3.0.8) ────────────────────────────────────
+readonly ROLLBACK_DIR="/var/backups/${SVC}-rollback"
+readonly UNIT_PATH="/etc/systemd/system/${SVC}.service"
+ROLLBACK_ARMED=0
+
+# Копия делается до очистки. Отметка pending остаётся, если установка оборвалась
+# (перезагрузка, отключение питания): тогда прежняя копия не затирается сломанной.
+make_rollback_copy() {
+    if [ -e "$ROLLBACK_DIR/pending" ] && [ -x "$ROLLBACK_DIR/server" ]; then
+        log_warn "Прошлая установка не завершилась — копия рабочей версии сохранена."
+        ROLLBACK_ARMED=1
+        return 0
+    fi
+    [ -x "$BIN_PATH" ] && [ -f "$UNIT_PATH" ] || return 0
+    rm -rf "$ROLLBACK_DIR"
+    mkdir -p "$ROLLBACK_DIR/config" && chmod 700 "$ROLLBACK_DIR" || die "Не удалось создать копию прежней версии."
+    cp -p "$BIN_PATH" "$ROLLBACK_DIR/server" && cp -p "$UNIT_PATH" "$ROLLBACK_DIR/unit" \
+        || die "Не удалось создать копию прежней версии (проверьте место на диске)."
+    local f
+    for f in "$WDTT_CONFIG_DIR"/*; do
+        [ -f "$f" ] || continue
+        case "${f##*/}" in traffic_stats.db*) continue ;; esac
+        cp -p "$f" "$ROLLBACK_DIR/config/" || die "Не удалось создать копию настроек (проверьте место на диске)."
+    done
+    touch "$ROLLBACK_DIR/pending"
+    ROLLBACK_ARMED=1
+    log_info "Копия прежней версии сохранена."
+}
+
+rollback_install() {
+    log_warn "Установка не удалась — возвращаю прежнюю версию..."
+    systemctl stop ${SVC} 2>/dev/null || true
+    mkdir -p "$WDTT_CONFIG_DIR"
+    # База ключей новее копии не бывает: сервер остановлен очисткой до запуска нового.
+    cp -p "$ROLLBACK_DIR"/config/* "$WDTT_CONFIG_DIR/" 2>/dev/null || true
+    cp -p "$ROLLBACK_DIR/server" "$BIN_PATH"
+    cp -p "$ROLLBACK_DIR/unit" "$UNIT_PATH"
+    setup_nat_and_firewall >/dev/null 2>&1 || true
+    systemctl daemon-reload
+    systemctl enable ${SVC} >/dev/null 2>&1 || true
+    systemctl restart ${SVC} 2>/dev/null || true
+    sleep 3
+    if systemctl is-active ${SVC} >/dev/null 2>&1; then
+        rm -f "$ROLLBACK_DIR/pending"
+        echo "WDTT_ROLLBACK_OK"
+    else
+        echo "WDTT_ROLLBACK_FAILED"
+    fi
+}
+
+on_exit() {
+    local code=$?
+    rm -f /tmp/wdtt-admin.token /tmp/wdtt-main.password /tmp/wdtt-bot.token
+    if [ "$ROLLBACK_ARMED" = 1 ]; then
+        ROLLBACK_ARMED=0
+        rollback_install
+        exit 1
+    fi
+    exit $code
+}
+
+# ─── Проверка перед установкой (3.0.8) ───────────────────────────────────────
+# Кто слушает порт, кроме нашего сервера: имя процесса или пусто.
+foreign_on_port() {
+    local flag="$1" port="$2" line
+    command -v ss >/dev/null 2>&1 || return 0
+    line=$(ss -H -n -l "$flag" -p "sport = :$port" 2>/dev/null | grep -v "\"${BIN_NAME}\"" | head -1)
+    [ -n "$line" ] || return 0
+    echo "$line" | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | grep . || echo "неизвестная программа"
+}
+
+busy_ports() {
+    local spec flag port who
+    for spec in "-u:$DTLS_PORT" "-t:$DTLS_PORT" "-u:$WG_PORT" "-t:$ADMIN_PORT" ${DIRECT_PORT:+"-u:$DIRECT_PORT"} ${RAW_PORT:+"-u:$RAW_PORT"}; do
+        flag="${spec%%:*}"
+        port="${spec#*:}"
+        who=$(foreign_on_port "$flag" "$port")
+        [ -n "$who" ] && echo "${port}/$([ "$flag" = "-u" ] && echo udp || echo tcp) — ${who}"
+    done
+}
+
+other_vpns() {
+    local u
+    for u in wdtt obs-wdtt x-ui 3x-ui s-ui marzban amnezia openvpn wg-quick@wg0 xray sing-box hysteria-server; do
+        [ "$u" = "$SVC" ] && continue
+        systemctl is-active "$u" >/dev/null 2>&1 && echo "$u"
+    done
+    command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' 2>/dev/null | grep -Ei 'amnezia|x-ui|marzban|wireguard|openvpn|xray'
+}
+
+do_check() {
+    echo "OBS_CHECK|arch|$(uname -m)"
+    echo "OBS_CHECK|os|$(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-неизвестна}")"
+    echo "OBS_CHECK|systemd|$(command -v systemctl >/dev/null 2>&1 && echo yes || echo no)"
+    echo "OBS_CHECK|tun|$([ -c /dev/net/tun ] && echo yes || echo no)"
+    echo "OBS_CHECK|disk_mb|$(df -Pm /usr/local 2>/dev/null | awk 'NR==2{print $4}')"
+    if [ -x "$BIN_PATH" ]; then
+        echo "OBS_CHECK|installed|$(systemctl is-active ${SVC} 2>/dev/null || true)"
+    else
+        echo "OBS_CHECK|installed|no"
+    fi
+    busy_ports | while IFS= read -r l; do echo "OBS_CHECK|busy|$l"; done
+    other_vpns | while IFS= read -r l; do echo "OBS_CHECK|vpn|$l"; done
+    echo "OBS_CHECK|done|1"
+}
+
+require_free_ports() {
+    local busy
+    busy=$(busy_ports)
+    [ -z "$busy" ] && return 0
+    die "Порты заняты другой программой: $(echo "$busy" | tr '\n' ';') Смените порты сервера или отключите эту программу. Ничего не изменено."
+}
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  MAIN
 # ══════════════════════════════════════════════════════════════════════════════
@@ -693,6 +813,8 @@ main() {
 
     local action="${1:-install}"
     check_root
+    # Проверка только читает: ничего не ставит и не меняет.
+    if [ "$action" = "check" ]; then do_check; return 0; fi
     validate_port "WDTT_DTLS_PORT" "$DTLS_PORT"
     validate_port "WDTT_WG_PORT" "$WG_PORT"
     validate_port "WDTT_SSH_PORT" "$SSH_PORT"
@@ -714,6 +836,11 @@ main() {
         status|--status|-s)       do_status ;;
         uninstall|--uninstall|-u) do_uninstall ;;
         install|--install|-i|*)
+            require_free_ports
+            local vpn
+            vpn=$(other_vpns | tr '\n' ' ')
+            [ -n "$vpn" ] && log_warn "На сервере работают другие VPN: ${vpn}— они не меняются."
+            make_rollback_copy
             wdtt_cleanup
             setup_sysctl
             setup_nat_and_firewall

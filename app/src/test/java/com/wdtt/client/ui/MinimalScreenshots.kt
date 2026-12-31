@@ -149,6 +149,8 @@ class MinimalScreenshots {
             }
         }
         compose.mainClock.advanceTimeBy(800)
+        compose.onNodeWithText("Настройки подключения").performClick()
+        compose.mainClock.advanceTimeBy(800)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/mini_profile_controls.png")
     }
 

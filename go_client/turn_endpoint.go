@@ -162,6 +162,9 @@ func dialTURNConn(ctx context.Context, t turnTarget) (net.PacketConn, io.Closer,
 		if err != nil {
 			return nil, nil, fmt.Errorf("подключение TURN TCP: %w", err)
 		}
+		if turnSplitEnabled {
+			return turn.NewSTUNConn(&splitConn{Conn: c, left: turnSplitRequests}), c, nil
+		}
 		return turn.NewSTUNConn(c), c, nil
 	}
 	resolved, err := net.ResolveUDPAddr("udp", t.Addr)

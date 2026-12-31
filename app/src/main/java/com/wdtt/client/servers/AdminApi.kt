@@ -32,6 +32,11 @@ data class ObsKey(
     val activeDevices: Int,
     /** Outgoing traffic of this client goes through Cloudflare WARP. */
     val warp: Boolean = false,
+    /** 3.0.8: лимиты клиента; серверы до 3.0.8 их не присылают. */
+    val limitsSupported: Boolean = false,
+    val quotaBytes: Long = 0L,
+    val quotaUsed: Long = 0L,
+    val speedMbit: Int = 0,
     /** Each device bound to the key (servers before 1.6 send none). */
     val devices: List<ObsDevice> = emptyList(),
 )
@@ -193,6 +198,10 @@ object AdminApi {
             upBytes = o.optLong("up_bytes", 0L),
             activeDevices = o.optInt("active_devices", 0),
             warp = o.optBoolean("warp", false),
+            limitsSupported = o.has("quota_bytes"),
+            quotaBytes = o.optLong("quota_bytes", 0L),
+            quotaUsed = o.optLong("quota_used", 0L),
+            speedMbit = o.optInt("speed_mbit", 0),
             devices = o.optJSONArray("devices")?.let { a ->
                 (0 until a.length()).mapNotNull { i -> a.optJSONObject(i) }.map { d ->
                     ObsDevice(
@@ -319,6 +328,7 @@ object AdminApi {
     suspend fun updateKey(
         s: OwnServer, password: String,
         label: String? = null, vkHash: String? = null, maxDevices: Int? = null, days: Int? = null, warp: Boolean? = null,
+        quotaGb: Int? = null, speedMbit: Int? = null, resetQuota: Boolean = false,
     ): kotlin.Result<ObsKey> {
         val b = FormBody.Builder().add("password", password)
         warp?.let { b.add("warp", if (it) "1" else "0") }
@@ -326,6 +336,9 @@ object AdminApi {
         vkHash?.let { b.add("vk_hash", it) }
         maxDevices?.let { b.add("max_devices", it.toString()) }
         days?.let { b.add("days", it.toString()) }
+        quotaGb?.let { b.add("quota_gb", it.toString()) }
+        speedMbit?.let { b.add("speed_mbit", it.toString()) }
+        if (resetQuota) b.add("reset_quota", "1")
         return call(s, "/admin/passwords/update", b.build()).map(::parseKey)
     }
 

@@ -221,7 +221,7 @@ object SshDeployer {
                         "code=$?\n" +
                         "if [ -f /tmp/wdtt-warp.json ] && [ ! -f ${server.configDir}/warp.json ]; then install -m 600 /tmp/wdtt-warp.json ${server.configDir}/warp.json; systemctl restart ${server.serviceName}; echo 'WARP: настройки сохранены' >> $REMOTE_LOG; fi\n" +
                         "rm -f /tmp/wdtt-warp.json\n" +
-                        "if [ -s /tmp/obs.apk ]; then mkdir -p ${server.configDir}/app && mv -f /tmp/obs.apk ${server.configDir}/app/obs.apk && " +
+                        "if [ \$code = 0 ] && [ -s /tmp/obs.apk ]; then mkdir -p ${server.configDir}/app && mv -f /tmp/obs.apk ${server.configDir}/app/obs.apk && " +
                         "(cd ${server.configDir}/app && sha256sum obs.apk > SHA256SUMS.txt) && " +
                         "printf '{\"version\":\"%s\"}' '$appVersion' > ${server.configDir}/app/obs.json && echo 'Обновление приложения $appVersion размещено на сервере' >> $REMOTE_LOG; fi\n" +
                         "echo \$code > $REMOTE_STATUS\n"
@@ -267,6 +267,9 @@ object SshDeployer {
             val output = followRemoteLog(server)
             val pin = Regex("WDTT_ADMIN_PIN\\|(sha256/[A-Za-z0-9+/=]+)").find(output)?.groupValues?.getOrNull(1).orEmpty()
             val result = when {
+                output.contains("WDTT_ROLLBACK_OK") -> Result(false, "Установка не удалась. Прежняя версия сервера восстановлена и работает.")
+                output.contains("WDTT_ROLLBACK_FAILED") -> Result(false, "Установка не удалась, прежнюю версию запустить не получилось. Подробности в журнале установки.")
+                output.contains("Порты заняты другой программой") -> Result(false, output.lineSequence().first { "Порты заняты" in it }.substringAfter("] ").trim())
                 output.contains("WDTT_DEPLOY_OK") && pin.isNotBlank() ->
                     Result(true, "Сервер установлен.", adminToken, pin, mainPassword)
                 output.contains("CreateTUN") && output.contains("operation not permitted") ->
@@ -401,6 +404,60 @@ object SshDeployer {
         } finally {
             runCatching { session?.disconnect() }
         }
+    }
+
+    /** 3.0.8: что на сервере сейчас. Только читает, ничего не меняет. */
+    suspend fun check(context: Context, server: OwnServer): Result = withContext(Dispatchers.IO) {
+        var session: Session? = null
+        val script = File(context.cacheDir, "check.sh")
+        try {
+            script.writeText(context.assets.open("deploy.sh").bufferedReader().use { it.readText() }.replace("\r", ""))
+            session = open(server)
+            upload(session, script, "/tmp/obs-check.sh")
+            val env = "WDTT_DTLS_PORT=${server.dtlsPort} WDTT_WG_PORT=${server.wgPort} WDTT_SSH_PORT=${server.sshPort} " +
+                "WDTT_ADMIN_PORT=${server.adminPort} WDTT_RAW_PORT=${server.rawPort}" +
+                (if (server.separate) " WDTT_INSTANCE=${server.instance}" else "")
+            val out = exec(
+                session, server.sshPassword,
+                rootCommand("env $env bash /tmp/obs-check.sh check; rm -f /tmp/obs-check.sh"),
+                60000, quiet = true,
+            )
+            checkReport(out)
+        } catch (e: Exception) {
+            Result(false, "Ошибка: ${e.message ?: e.javaClass.simpleName}")
+        } finally {
+            runCatching { session?.disconnect() }
+            script.delete()
+        }
+    }
+
+    /** Разбор строк OBS_CHECK|ключ|значение; ok — можно устанавливать. */
+    internal fun checkReport(out: String): Result {
+        val rows = out.lineSequence().filter { it.startsWith("OBS_CHECK|") }
+            .map { it.trim().split('|', limit = 3) }.filter { it.size == 3 }.toList()
+        if (rows.none { it[1] == "done" }) return Result(false, "Проверка не прошла: сервер не ответил. Нужны права root.")
+        fun one(key: String) = rows.firstOrNull { it[1] == key }?.get(2).orEmpty()
+        val problems = buildList {
+            if (one("arch") !in listOf("x86_64", "amd64")) add("Архитектура ${one("arch")} не подходит, нужен x86_64.")
+            if (one("systemd") != "yes") add("Нет systemd.")
+            if (one("tun") != "yes") add("Нет TUN: включите TUN/TAP в панели хостинга.")
+            one("disk_mb").toIntOrNull()?.let { if (it < 200) add("Мало места на диске: $it МБ.") }
+            rows.filter { it[1] == "busy" }.forEach { add("Занят порт ${it[2]}.") }
+        }
+        val installed = when (val v = one("installed")) {
+            "no", "" -> "Сервер не установлен."
+            "active" -> "Сервер установлен и работает."
+            else -> "Сервер установлен, но не работает ($v)."
+        }
+        val vpns = rows.filter { it[1] == "vpn" }.map { it[2] }
+        val text = buildString {
+            appendLine("${one("os")}, ${one("arch")}.")
+            appendLine(installed)
+            if (vpns.isNotEmpty()) appendLine("Другие VPN (не меняются): ${vpns.joinToString(", ")}.")
+            problems.forEach { appendLine(it) }
+            append(if (problems.isEmpty()) "Можно устанавливать." else "Сначала устраните замечания.")
+        }
+        return Result(problems.isEmpty(), text)
     }
 
     /** Restarts the service over SSH. */

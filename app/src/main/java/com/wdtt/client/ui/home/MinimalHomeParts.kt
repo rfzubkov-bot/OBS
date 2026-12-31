@@ -140,6 +140,11 @@ internal fun NetTimeCard(
                     streams.lossPct?.let { loss ->
                         MMeter("Потери к серверу", "%.1f %%".format(loss), (loss / 10.0).toFloat(), accent = loss >= 3.0)
                     }
+                    Text(
+                        streams.split?.let { "Дробление TURN: включено, раздроблено запросов — $it" } ?: "Дробление TURN: выключено",
+                        color = if ((streams.split ?: 0) > 0) p.accent else p.muted,
+                        fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp),
+                    )
                 } else if (connected) {
                     Text(
                         "Потоки TCP/UDP и потери появятся, когда клиент пришлёт статистику.",

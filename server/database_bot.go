@@ -48,6 +48,9 @@ type PasswordEntry struct {
 	ExpiresAt     int64    `json:"expires_at"`      // unix timestamp
 	DownBytes     int64    `json:"down_bytes"`      // скачано клиентом
 	UpBytes       int64    `json:"up_bytes"`        // отдано клиентом
+	QuotaBytes    int64    `json:"quota_bytes,omitempty"` // лимит трафика, 0 — без лимита
+	QuotaBase     int64    `json:"quota_base,omitempty"`  // расход на момент сброса
+	SpeedMbit     int      `json:"speed_mbit,omitempty"`  // скорость в каждую сторону, 0 — без лимита
 	VkHash        string   `json:"vk_hash,omitempty"`
 	Ports         string   `json:"ports,omitempty"` // "dtls,wg,tun"
 	IsDeactivated bool     `json:"is_deactivated,omitempty"`

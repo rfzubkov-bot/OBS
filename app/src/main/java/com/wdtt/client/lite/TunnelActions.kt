@@ -115,7 +115,20 @@ object TunnelActions {
                 if (!rawSetting) "режим RAW выключен в настройках"
                 else "сервер недавно не прислал настройки RAW — повтор RAW после ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).format(java.util.Date(lite.noRawUntil(profileId)))}",
         )
-        settings.saveConnectionMode(if (raw) SettingsStore.CONNECTION_MODE_RAWTUN else SettingsStore.CONNECTION_MODE_VPN)
+        // 3.0.8: прокси для своей сети идёт через WireGuard внутри клиента, только для ключей ОБС.
+        val lan = obs && lite.lanProxy.first()
+        if (lan) {
+            settings.saveSocksAuthEnabled(true)
+            if (settings.socksUsername.first().isBlank()) settings.saveSocksUsername("obs")
+            if (settings.socksPassword.first().isBlank()) settings.saveSocksPassword(newProxyPassword())
+        }
+        settings.saveConnectionMode(
+            when {
+                lan -> SettingsStore.CONNECTION_MODE_SOCKS
+                raw -> SettingsStore.CONNECTION_MODE_RAWTUN
+                else -> SettingsStore.CONNECTION_MODE_VPN
+            },
+        )
         // Ports from the key itself: raw= / direct= when the link has them; otherwise
         // OBS servers have RAW three above the main port (56000 → 56003, a separate
         // install 57000 → 57003) and direct two above.
@@ -133,6 +146,12 @@ object TunnelActions {
         }
         AutoPower.apply(context)
         settings.saveWorkersPerHash(AutoPower.workers(LiteSettings(context)))
+    }
+
+    private fun newProxyPassword(): String {
+        val abc = "abcdefghjkmnpqrstuvwxyz23456789"
+        val rnd = java.security.SecureRandom()
+        return String(CharArray(12) { abc[rnd.nextInt(abc.length)] })
     }
 
     /**

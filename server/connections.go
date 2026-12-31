@@ -165,7 +165,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 		entry, isGenPass := db.Passwords[password]
 		valid := isMainPass || (isGenPass && !isPasswordExpired(entry))
 
-		if valid && isGenPass && entry.IsDeactivated {
+		if valid && isGenPass && keyBlocked(entry) {
 			clientConn.Write([]byte("DENIED:deactivated"))
 			noteReject("ключ отключён", entry.Label, deviceID)
 			authRejects.note("пароль деактивирован", deviceID, fmt.Sprintf("[WG] Отказ: пароль %s деактивирован, запрос от %s", maskPassword(password), deviceID))
@@ -268,7 +268,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 		dbMutex.Lock()
 		isMainPass := password != "" && password == db.MainPassword
 		entry, isGenPass := db.Passwords[password]
-		valid := isMainPass || (isGenPass && !isPasswordExpired(entry) && !entry.IsDeactivated)
+		valid := isMainPass || (isGenPass && !isPasswordExpired(entry) && !keyBlocked(entry))
 		bound := isMainPass
 		if valid && isGenPass {
 			bound = passwordEntryHasDevice(entry, deviceID)
@@ -299,6 +299,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 	}
 	untrackCredential := trackCredentialConnection(authenticatedPassword, connDeviceID, clientConn)
 	defer untrackCredential()
+	clientConn = limitConn(clientConn, authenticatedPassword)
 
 	if firstStr == "READY" {
 		clientConn.Write([]byte("READY_OK"))

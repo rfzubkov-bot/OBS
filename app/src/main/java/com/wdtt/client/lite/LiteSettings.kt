@@ -50,6 +50,9 @@ class LiteSettings(context: Context) {
         private val BATTERY_SAVER = booleanPreferencesKey("battery_saver")
         private val SLEEP_MODE = androidx.datastore.preferences.core.stringPreferencesKey("sleep_mode")
         private val PAUSE_ON_WEAK = booleanPreferencesKey("pause_on_weak_network")
+        private val TURN_SPLIT = booleanPreferencesKey("turn_split")
+        private val LAN_PROXY = booleanPreferencesKey("lan_proxy")
+        private val RESTART_HOURS = intPreferencesKey("restart_hours")
         const val DEFAULT_GLASS_TRANSPARENCY = 0.5f
         const val DEFAULT_WARN_DAYS = 3
         val WARN_DAY_CHOICES = listOf(1, 3, 7)
@@ -113,6 +116,18 @@ class LiteSettings(context: Context) {
     /** Pause the tunnel on EDGE/2G and resume by itself on 3G and faster or Wi-Fi. */
     val pauseOnWeak: Flow<Boolean> = store.data.map { it[PAUSE_ON_WEAK] ?: true }
     suspend fun savePauseOnWeak(on: Boolean) = store.edit { it[PAUSE_ON_WEAK] = on }
+
+    /** 3.0.8, эксперимент: дробить первый запрос к TURN по TCP. */
+    val turnSplit: Flow<Boolean> = store.data.map { it[TURN_SPLIT] ?: false }
+    suspend fun saveTurnSplit(on: Boolean) = store.edit { it[TURN_SPLIT] = on }
+
+    /** 3.0.8: прокси для своей сети вместо VPN на этом телефоне. */
+    val lanProxy: Flow<Boolean> = store.data.map { it[LAN_PROXY] ?: false }
+    suspend fun saveLanProxy(on: Boolean) = store.edit { it[LAN_PROXY] = on }
+
+    /** 3.0.8: переподключаться каждые N часов, 0 — выключено. */
+    val restartHours: Flow<Int> = store.data.map { it[RESTART_HOURS] ?: 0 }
+    suspend fun saveRestartHours(hours: Int) = store.edit { it[RESTART_HOURS] = hours }
 
     /**
      * Battery saving: while the screen is off and nothing is transferred the phone may

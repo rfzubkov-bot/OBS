@@ -272,6 +272,7 @@ func main() {
 	socksPass := flag.String("socks-pass", "", "пароль SOCKS5")
 	noDTLS := flag.Bool("notls", false, "прямой режим: RTP-obfs AEAD без DTLS поверх TURN (нужен сервер с -listen-direct)")
 	turnTCP := flag.Bool("turn-tcp", false, "то же, что -turn-transport tcp (оставлено для совместимости)")
+	flag.BoolVar(&turnSplitEnabled, "turn-split", false, "эксперимент: дробить первый запрос к TURN по TCP")
 	turnTransport := flag.String("turn-transport", "", "транспорт до TURN-relay VK: udp, tcp или mixed (по умолчанию udp, или tcp при -turn-tcp)")
 	apiProxy := flag.String("api-proxy", "", "rawtun: локальный адрес 127.0.0.1:порт для запросов приложения к API сервера через туннель")
 	releaseProxy := flag.String("release-proxy", "", "rawtun: локальный HTTP-прокси 127.0.0.1:порт для проверки обновлений приложения через туннель (только релизы GitHub)")

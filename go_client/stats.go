@@ -48,6 +48,9 @@ func (s *Stats) streamsPart() string {
 	if p, ok := losses.recentPercent(); ok {
 		part += fmt.Sprintf(" | Потери: %.1f%%", p)
 	}
+	if turnSplitEnabled {
+		part += fmt.Sprintf(" | Дробление: %d", turnSplitCount.Load())
+	}
 	return part
 }
 
