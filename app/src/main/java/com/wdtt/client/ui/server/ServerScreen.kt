@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.server
 
+import com.wdtt.client.lite.ReportDigest
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.lifecycle.repeatOnLifecycle
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import com.wdtt.client.lite.SubscriptionText
 import com.wdtt.client.servers.AdminApi
 import com.wdtt.client.servers.KeyStatus
+import com.wdtt.client.servers.ObsDevice
 import com.wdtt.client.servers.ObsKey
 import com.wdtt.client.servers.ObsLinks
 import com.wdtt.client.servers.OwnServer
@@ -1287,7 +1289,17 @@ internal fun guessDevice(id: String): Pair<String, String> = when {
 
 /** Each device of the key on its own line: model, online or last seen, traffic, unbind. */
 @Composable
-private fun KeyDevices(key: ObsKey, onUnbind: (String) -> Unit, onRename: (String, String) -> Unit) {
+private fun KeyDevices(server: OwnServer, key: ObsKey, onUnbind: (String) -> Unit, onRename: (String, String) -> Unit) {
+    var wanted by remember(key.password) { mutableStateOf(false) }
+    var digests by remember(key.password) { mutableStateOf<Map<String, ReportDigest.Device>?>(null) }
+    var loadError by remember(key.password) { mutableStateOf<String?>(null) }
+    LaunchedEffect(wanted) {
+        if (!wanted || digests != null) return@LaunchedEffect
+        AdminApi.reports(server).fold(
+            { text -> digests = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ReportDigest.parse(text) } },
+            { loadError = "Отчёты не загрузились: ${it.message}" },
+        )
+    }
     var renaming by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val thisDevice = remember { com.wdtt.client.lite.ProfileStatusClient.deviceId(context) }
@@ -1366,22 +1378,7 @@ private fun KeyDevices(key: ObsKey, onUnbind: (String) -> Unit, onRename: (Strin
                     }
                 }
                 if (d != null && d.report.isNotBlank()) {
-                    Text(
-                        "сводка ${if (d.reportAt > 0) java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale("ru")).format(java.util.Date(d.reportAt * 1000)) else ""}: ${d.report}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (KeyDrops.of(d.report) > 5) Bad else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                // 2.2.71: причины обрывов — последние сбои связи и ошибки из отчёта этого телефона.
-                if (d != null && d.issues.isNotEmpty()) {
-                    Text("причины сбоев:", style = MaterialTheme.typography.labelSmall, color = Bad, modifier = Modifier.padding(top = 4.dp))
-                    d.issues.forEach { line ->
-                        Text(
-                            "· $line", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        )
-                    }
+                    DeviceFailures(d, digests?.get(ReportDigest.key(key.label, d.model)), digests != null, loadError) { wanted = true }
                 }
             }
             ArdttButton(text = "Отвязать", variant = ArdttButtonVariant.Tonal, size = ArdttButtonSize.Compact, onClick = { onUnbind(id) })
@@ -1409,6 +1406,53 @@ private fun KeyDevices(key: ObsKey, onUnbind: (String) -> Unit, onRename: (Strin
                     placeholder = { Text(fallback) },
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+        }
+    }
+}
+
+/** Сбои телефона за сутки понятными словами; свёрнуто, разбор грузится при раскрытии. */
+@Composable
+internal fun DeviceFailures(d: ObsDevice, digest: ReportDigest.Device?, loaded: Boolean, error: String?, onOpen: () -> Unit) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable(d.id) { mutableStateOf(false) }
+    val short = d.report.split(" · ").filter { it.startsWith("сбоев связи") || it.startsWith("обрывов") || it.startsWith("без связи") }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 36.dp)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button) { open = !open; if (open) onOpen() },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "За сутки: ${short.joinToString(" · ").ifEmpty { "отчёт получен" }}",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (KeyDrops.of(d.report) > 5) Bad else muted,
+                modifier = Modifier.weight(1f),
+            )
+            androidx.compose.material3.Icon(
+                if (open) androidx.compose.material.icons.Icons.Outlined.KeyboardArrowUp else androidx.compose.material.icons.Icons.Outlined.KeyboardArrowDown,
+                contentDescription = if (open) "Свернуть сбои" else "Развернуть сбои",
+                tint = muted,
+            )
+        }
+        androidx.compose.animation.AnimatedVisibility(open) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                when {
+                    digest != null -> {
+                        if (digest.causes.isEmpty()) Text("Сбоев связи в отчёте нет.", style = MaterialTheme.typography.bodySmall, color = muted)
+                        digest.causes.forEach { c ->
+                            Column {
+                                Text("${c.title} — ${c.count}", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
+                                Text(c.advice, style = MaterialTheme.typography.bodySmall, color = muted)
+                            }
+                        }
+                        if (digest.restricted) Text("Работа в фоне ограничена — снять ограничение.", style = MaterialTheme.typography.bodySmall, color = Bad)
+                        Text("Отчёт телефона ${digest.date} UTC, ОБС ${digest.version}", style = MaterialTheme.typography.labelSmall, color = muted)
+                    }
+                    error != null -> Text(error, style = MaterialTheme.typography.bodySmall, color = Bad)
+                    loaded -> Text("Подробного отчёта этого телефона нет.", style = MaterialTheme.typography.bodySmall, color = muted)
+                    else -> Text("Загружаю отчёт…", style = MaterialTheme.typography.bodySmall, color = muted)
+                }
             }
         }
     }
@@ -1455,7 +1499,7 @@ private fun KeySheet(server: OwnServer, key: ObsKey, diagKey: String, onDismiss:
         ArdttInlineFactRow("Срок", if (key.expiresAt > 0) "до ${dateText(key.expiresAt)}" else "без срока")
         ArdttInlineFactRow("Устройства", "${key.deviceIds.size} из ${key.maxDevices} · в сети ${key.activeDevices}")
         ArdttInlineFactRow("Трафик", "↓ ${bytes(key.downBytes)} · ↑ ${bytes(key.upBytes)}")
-        KeyDevices(key, onUnbind = { id ->
+        KeyDevices(server, key, onUnbind = { id ->
             act("Устройство отвязано.\nЕго место свободно для другого устройства.", { AdminApi.unbindDevice(server, key.password, id) })
         }, onRename = { id, name ->
             act(if (name.isBlank()) "Имя устройства сброшено." else "Устройство переименовано.", {

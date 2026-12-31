@@ -1,5 +1,6 @@
 package com.wdtt.client
 
+import androidx.compose.runtime.collectAsState
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -118,8 +119,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settingsStore = remember { SettingsStore(this) }
-            // Светлая или тёмная тема — по настройке телефона.
-            ArdttTheme(themeMode = "system") {
+            // Тема из «Настройки → Оформление»; по умолчанию — как в телефоне.
+            val theme by androidx.compose.runtime.remember { settingsStore.themeMode }.collectAsState("system")
+            ArdttTheme(themeMode = theme) {
                 AppRoot(settingsStore = settingsStore)
             }
         }

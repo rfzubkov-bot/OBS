@@ -8,7 +8,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -70,8 +75,31 @@ internal fun ProfileControls(settingsStore: SettingsStore, profile: ConnectionPr
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Свёрнуто по умолчанию, как карточка подписки: в шапке — что сейчас выбрано.
+        var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         com.wdtt.client.ui.minimal.MCard(Modifier.fillMaxWidth()) {
-            com.wdtt.client.ui.minimal.MLabel("Мощность")
+            androidx.compose.foundation.layout.Row(
+                Modifier.fillMaxWidth()
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button) { open = !open },
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Настройки подключения", style = MaterialTheme.typography.titleSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
+                    Text(
+                        "мощность, канал входа, транспорт, маскировка, DNS, RAW, пауза",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                androidx.compose.material3.Icon(
+                    if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = if (open) "Свернуть настройки" else "Развернуть настройки",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            androidx.compose.animation.AnimatedVisibility(open) {
+            Column {
+            com.wdtt.client.ui.minimal.MLabel("Мощность", modifier = Modifier.padding(top = 12.dp))
             com.wdtt.client.ui.minimal.MSegment(
                 options = listOf(
                     PowerLevel.Stable.name to "Эконом",
@@ -206,6 +234,8 @@ internal fun ProfileControls(settingsStore: SettingsStore, profile: ConnectionPr
                 if (on && !com.wdtt.client.lite.WeakNetworkPermission.granted(context)) {
                     phoneStateAsk.launch(android.Manifest.permission.READ_PHONE_STATE)
                 }
+            }
+            }
             }
         }
     

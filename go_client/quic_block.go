@@ -50,7 +50,9 @@ func isQUICPacket(pkt []byte) bool {
 	default:
 		return false
 	}
-	return binary.BigEndian.Uint16(l4[2:4]) == 443
+	// Только «длинный заголовок» QUIC (начало соединения, старшие биты 11).
+	// STUN и RTP звонков (WhatsApp, Telegram) на порту 443 так не начинаются.
+	return binary.BigEndian.Uint16(l4[2:4]) == 443 && len(l4) > 8 && l4[8]&0xc0 == 0xc0
 }
 
 func csumAdd(sum uint32, b []byte) uint32 {

@@ -99,9 +99,10 @@ fun ConnectButton(
         label = "speed",
     )
     var phase by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
+    // Выключенный VPN — кнопка стоит: анимация на каждом кадре грела телефон и давала рывки.
+    LaunchedEffect(live) {
         var last = 0L
-        while (true) {
+        while (live) {
             withFrameNanos { t ->
                 if (last != 0L) phase += (t - last) / 1e9f * speed * motion
                 last = t

@@ -78,7 +78,7 @@ object Mini {
     )
 
     @Composable
-    fun palette(): Palette = if (androidx.compose.foundation.isSystemInDarkTheme()) Dark else Light
+    fun palette(): Palette = if (com.wdtt.client.ui.theme.isDarkSurface()) Dark else Light
 
     val CardShape = RoundedCornerShape(20.dp)
 }
@@ -285,12 +285,13 @@ fun MNavBar(
     val haptics = com.wdtt.client.ui.motion.LocalAppHaptics.current
     val onSelectLatest = androidx.compose.runtime.rememberUpdatedState(onSelect)
     val selectedLatest = androidx.compose.runtime.rememberUpdatedState(selectedRoute)
-    Box(
-        modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 20.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
+    // Жидкое стекло — тем же переключателем, что и верхняя панель; null — выключено.
+    val backdrop = com.wdtt.client.ui.components.surface.LocalGlassBackdrop.current
+        ?.takeIf { com.wdtt.client.ui.components.surface.LiquidGlass.supported }
+    val bar: @Composable () -> Unit = {
         Row(
-            Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(p.card)
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(50))
+                .background(if (backdrop == null) p.card else Color.Transparent)
                 .border(1.5.dp, p.edge, RoundedCornerShape(50))
                 // 2.2.71: палец ведётся по панели — вкладка под ним открывается на ходу, как свайп экранов.
                 .pointerInput(items.map { it.route }) {
@@ -332,6 +333,25 @@ fun MNavBar(
                     }
                 }
             }
+        }
+    }
+    Box(
+        modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 20.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val width = Modifier.widthIn(max = 420.dp).fillMaxWidth()
+        if (backdrop == null) {
+            Box(width) { bar() }
+        } else {
+            val dark = com.wdtt.client.ui.theme.isDarkSurface()
+            com.wdtt.client.ui.components.surface.LiquidGlassPanel(
+                backdrop = backdrop,
+                cornerRadius = 32.dp,
+                tint = p.card.copy(alpha = backdrop.veil(dark)),
+                dark = dark,
+                blur = backdrop.frost(),
+                modifier = width,
+            ) { bar() }
         }
     }
 }

@@ -5,11 +5,6 @@ import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
@@ -113,8 +108,8 @@ fun LiquidGlassPanel(
     var position by remember { mutableStateOf(Offset.Zero) }
     val density = LocalDensity.current
     val radiusPx = with(density) { cornerRadius.toPx() }
-    val t = rememberInfiniteTransition(label = "glass")
-    val time by t.animateFloat(0f, 1f, infiniteRepeatable(tween(14_000, easing = LinearEasing)), label = "glassTime")
+    // Блик неподвижен: бегущий перерисовывал каждое стекло (с размытием) на каждом кадре — рывки.
+    val time = 0.12f
     val shader = remember { if (LiquidGlass.supported) GlassShader.create() else null }
 
     Box(modifier.onGloballyPositioned { position = it.positionInRoot() }) {

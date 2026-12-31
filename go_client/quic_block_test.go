@@ -18,6 +18,7 @@ func quicTestV4(dport uint16) []byte {
 	copy(p[16:20], []byte{142, 250, 1, 1})
 	binary.BigEndian.PutUint16(p[20:22], 50000)
 	binary.BigEndian.PutUint16(p[22:24], dport)
+	p[28] = 0xc3
 	return p
 }
 
@@ -29,6 +30,7 @@ func quicTestV6(dport uint16) []byte {
 	p[8], p[23] = 0xfd, 2
 	p[24], p[39] = 0x2a, 1
 	binary.BigEndian.PutUint16(p[42:44], dport)
+	p[48] = 0xc3
 	return p
 }
 
@@ -38,6 +40,11 @@ func TestIsQUICPacket(t *testing.T) {
 	}
 	if isQUICPacket(quicTestV4(53)) || isQUICPacket(quicTestV6(4433)) {
 		t.Fatal("другой порт принят за QUIC")
+	}
+	stun, rtp := quicTestV4(443), quicTestV4(443)
+	stun[28], rtp[28] = 0x00, 0x80
+	if isQUICPacket(stun) || isQUICPacket(rtp) {
+		t.Fatal("STUN или RTP звонка принят за QUIC")
 	}
 	tcp := quicTestV4(443)
 	tcp[9] = 6

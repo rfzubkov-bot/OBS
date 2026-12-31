@@ -181,20 +181,34 @@ func tcpSplitRules(add bool, port int) error {
 	return nil
 }
 
-func quicRejectArgs(iface string) []string {
-	return []string{"FORWARD", "-i", iface, "-p", "udp", "--dport", "443",
-		"-m", "comment", "--comment", iptComment + "_TCPSPLIT",
-		"-j", "REJECT", "--reject-with", "icmp-port-unreachable"}
+// quicLongHeader — u32: первые два бита UDP-данных «11», то есть начало QUIC.
+// STUN и RTP звонков на порту 443 под него не попадают.
+var quicLongHeader = []string{"-m", "u32", "--u32", "0>>22&0x3C@8>>30=3"}
+
+// quicRejectArgs — strict: только QUIC; иначе весь UDP 443 (ядро без u32).
+func quicRejectArgs(iface string, strict bool) []string {
+	args := []string{"FORWARD", "-i", iface, "-p", "udp", "--dport", "443"}
+	if strict {
+		args = append(args, quicLongHeader...)
+	}
+	return append(args, "-m", "comment", "--comment", iptComment+"_TCPSPLIT",
+		"-j", "REJECT", "--reject-with", "icmp-port-unreachable")
 }
 
 // rejectQUIC ставит отказ QUIC первым в FORWARD; повторный вызов поднимает его
 // обратно наверх (WARP вставляет свои ACCEPT в начало). Не вышло — QUIC идёт как раньше.
 func rejectQUIC() {
 	for _, iface := range []string{wgIfaceName, rawIfaceName} {
-		args := quicRejectArgs(iface)
-		for exec.Command("iptables", append([]string{"-D"}, args...)...).Run() == nil {
+		for _, strict := range []bool{true, false} {
+			args := quicRejectArgs(iface, strict)
+			for exec.Command("iptables", append([]string{"-D"}, args...)...).Run() == nil {
+			}
 		}
-		if out, err := exec.Command("iptables", append([]string{"-I"}, args...)...).CombinedOutput(); err != nil {
+		out, err := exec.Command("iptables", append([]string{"-I"}, quicRejectArgs(iface, true)...)...).CombinedOutput()
+		if err != nil {
+			out, err = exec.Command("iptables", append([]string{"-I"}, quicRejectArgs(iface, false)...)...).CombinedOutput()
+		}
+		if err != nil {
 			log.Printf("[TCP] QUIC не отклоняется (%s): %v %s", iface, err, strings.TrimSpace(string(out)))
 		}
 	}
