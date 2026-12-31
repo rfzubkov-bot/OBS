@@ -2,7 +2,7 @@ package com.wdtt.client.lite
 
 /** Разбор отчётов телефонов для админа: что случалось за сутки и что с этим делать. */
 object ReportDigest {
-    data class Cause(val title: String, val count: Int, val advice: String)
+    data class Cause(val title: String, val count: Int, val advice: String, val kind: Kind = Kind.Other)
 
     data class Device(val date: String, val version: String, val causes: List<Cause>, val restricted: Boolean)
 
@@ -40,29 +40,34 @@ object ReportDigest {
 
     private fun device(h: MatchResult, lines: List<String>): Device {
         val model = h.groupValues[3]
+        val from = lines.indexOfFirst { it.startsWith("--- Сбои связи") }
+        val section = if (from < 0) emptyList() else
+            lines.subList(from + 1, lines.size).takeWhile { !it.startsWith("--- ") }
+        val causes = causes(section, model)
+        val restricted = lines.any { it.startsWith("[СВОДКА]") && it.contains("работа в фоне ограничена") }
+        return Device(h.groupValues[1], h.groupValues[4], causes, restricted)
+    }
+
+    /** Строки журнала сбоев (свои или из отчёта) → причины, частые первыми. */
+    fun causes(lines: List<String>, model: String): List<Cause> {
         val episodes = LinkedHashMap<String, StringBuilder>()
-        var inside = false
         var current: StringBuilder? = null
         for (line in lines) {
-            if (line.startsWith("--- ")) {
-                inside = line.startsWith("--- Сбои связи")
-                current = null
-                continue
-            }
-            if (!inside) continue
             val start = episode.find(line)
             if (start != null) current = episodes.getOrPut(start.groupValues[1]) { StringBuilder() }
             if (line.contains("[СБОЙ ЗАКОНЧИЛСЯ]")) current = null
             current?.appendLine(line)
         }
-        val causes = episodes.values.map { classify(it.toString()) }
+        return episodes.values.map { classify(it.toString()) }
             .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
-            .map { (kind, n) -> Cause(kind.title, n, advice(kind, model)) }
-        val restricted = lines.any { it.startsWith("[СВОДКА]") && it.contains("работа в фоне ограничена") }
-        return Device(h.groupValues[1], h.groupValues[4], causes, restricted)
+            .map { (kind, n) -> Cause(kind.title, n, advice(kind, model), kind) }
     }
 
-    private enum class Kind(val title: String) {
+    /** Время последнего сбоя («yyyy/MM/dd HH:mm:ss»), пусто — сбоев нет. */
+    fun lastStamp(lines: List<String>): String =
+        lines.mapNotNull { episode.find(it)?.groupValues?.get(1) }.maxOrNull().orEmpty()
+
+    enum class Kind(val title: String) {
         Weak("VPN сам встал на паузу: слабая сеть 2G"),
         Killed("Телефон выгрузил приложение"),
         NoNetwork("На телефоне пропадала сеть"),

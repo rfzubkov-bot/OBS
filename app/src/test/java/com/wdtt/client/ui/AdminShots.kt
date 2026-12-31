@@ -73,4 +73,33 @@ class AdminShots {
         compose.waitForIdle()
         captureScreenRoboImage("build/outputs/roborazzi/prof_2_open.png")
     }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test fun banner() {
+        compose.setContent {
+            ArdttTheme(themeMode = "light") {
+                androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                    Box {
+                        com.wdtt.client.ui.home.FailuresCard(
+                            3,
+                            listOf(
+                                com.wdtt.client.ui.home.Fix(
+                                    "Телефон выгрузил приложение — 2",
+                                    "Настройки → Батарея → Запуск приложений → ОБС: выключите «Автоматически» и включите все три переключателя.",
+                                    "Открыть настройки",
+                                ),
+                                com.wdtt.client.ui.home.Fix("VPN сам встал на паузу: слабая сеть 2G — 1", "Выключите паузу.", "Выключить паузу"),
+                            ),
+                        ) {}
+                    }
+                }
+            }
+        }
+        captureScreenRoboImage("build/outputs/roborazzi/ban_1_closed.png")
+        compose.onNodeWithContentDescription("Развернуть").performClick()
+        compose.waitForIdle()
+        compose.onNode(androidx.compose.ui.test.hasText("Телефон выгрузил приложение — 2", substring = true)).performClick()
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/ban_2_open.png")
+    }
 }

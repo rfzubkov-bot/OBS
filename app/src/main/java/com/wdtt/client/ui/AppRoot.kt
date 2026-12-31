@@ -164,6 +164,8 @@ fun AppRoot(settingsStore: SettingsStore) {
             com.wdtt.client.ui.home.UpdateBanner(modifier = Modifier.align(Alignment.TopCenter))
             // 2.2.63: система закрывала OBS — что разрешить на этой марке.
             com.wdtt.client.ui.home.BackgroundBanner(modifier = Modifier.align(Alignment.TopCenter))
+            // Сбои за сутки — что случилось и как исправить.
+            com.wdtt.client.ui.home.FailuresBanner(onOpenProfiles = { route = Routes.PROFILES }, modifier = Modifier.align(Alignment.TopCenter))
         }
         com.wdtt.client.ui.minimal.MNavBar(
             items = items,
