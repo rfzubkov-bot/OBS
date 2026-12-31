@@ -4,7 +4,7 @@ package com.wdtt.client.lite
 object ReportDigest {
     data class Cause(val title: String, val count: Int, val advice: String, val kind: Kind = Kind.Other)
 
-    data class Device(val date: String, val version: String, val causes: List<Cause>, val restricted: Boolean)
+    data class Device(val date: String, val version: String, val causes: List<Cause>, val restricted: Boolean, val episodes: List<String> = emptyList())
 
     private val header = Regex("""^===== (\d{4}-\d\d-\d\d \d\d:\d\d) UTC · ключ «(.*)» · (.*) · (\S+) =====$""")
     private val episode = Regex("""(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d)\S* \[СБОЙ СВЯЗИ]""")
@@ -45,7 +45,11 @@ object ReportDigest {
             lines.subList(from + 1, lines.size).takeWhile { !it.startsWith("--- ") }
         val causes = causes(section, model)
         val restricted = lines.any { it.startsWith("[СВОДКА]") && it.contains("работа в фоне ограничена") }
-        return Device(h.groupValues[1], h.groupValues[4], causes, restricted)
+        val episodes = section.mapNotNull { line ->
+            val m = episode.find(line) ?: return@mapNotNull null
+            "${m.groupValues[1].substring(11, 16)} ${line.substring(m.range.last + 1).trim()}"
+        }.takeLast(5).reversed()
+        return Device(h.groupValues[1], h.groupValues[4], causes, restricted, episodes)
     }
 
     /** Строки журнала сбоев (свои или из отчёта) → причины, частые первыми. */

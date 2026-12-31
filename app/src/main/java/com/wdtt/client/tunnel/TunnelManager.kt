@@ -2649,7 +2649,7 @@ object TunnelManager {
     fun startBypassWatch(context: android.content.Context): Job = scope.launch {
         val s = SettingsStore(context)
         kotlinx.coroutines.flow.combine(
-            listOf(s.bypassRoutes, s.excludedApps, s.allowedApps, s.isWhitelist, s.ruDirect, s.blockedOnly)
+            listOf(s.bypassRoutes, s.excludedApps, s.allowedApps, s.isWhitelist, s.ruDirect)
         ) { it.joinToString("\u0000") }
             .distinctUntilChanged()
             .drop(1)

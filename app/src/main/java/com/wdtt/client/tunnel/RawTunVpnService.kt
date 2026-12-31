@@ -163,9 +163,7 @@ class RawTunVpnService : VpnService() {
         val raw = runBlocking(Dispatchers.IO) { store.bypassRoutes.first() }
         diag("Bypass routes raw setting: ${if (raw.isBlank()) "(empty)" else raw}")
         val ruDirect = includeBuiltIn && runBlocking(Dispatchers.IO) { store.ruDirect.first() }
-        val blockedOnly = includeBuiltIn && BlockedOnly.wantedNow(applicationContext)
-        if (raw.isBlank() && !ruDirect && !blockedOnly) {
-            BlockedOnly.applied = false
+        if (raw.isBlank() && !ruDirect) {
             runCatching {
                 builder.addRoute("0.0.0.0", 0)
                 diag("Builder.addRoute(0.0.0.0/0) OK (no bypass configured)")
@@ -173,10 +171,7 @@ class RawTunVpnService : VpnService() {
             return
         }
         val result = BypassRoutes.buildAllowedIps(raw, applicationContext, includeBuiltIn, dnsServers)
-        builtInApplied = (ruDirect || BlockedOnly.applied) && result.excludeCount > 0
-        if (BlockedOnly.applied) {
-            TunnelManager.addNetworkLog("[МАРШРУТ] Только заблокированное: ${result.excludeCount} сетей через туннель, остальное напрямую")
-        }
+        builtInApplied = ruDirect && result.excludeCount > 0
         diag("BypassRoutes.buildAllowedIps: excludeCount=${result.excludeCount} truncated=${result.truncated} unresolved=${result.unresolved}")
         if (result.unresolved.isNotEmpty()) {
             Log.w(TAG, "Bypass unresolved: ${result.unresolved.joinToString()}")

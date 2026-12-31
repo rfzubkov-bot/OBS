@@ -18,6 +18,8 @@ class AppUpdateFoundTest {
 
     /** Приложение закрылось до установки: при открытии сразу после проверки версия не теряется. */
     @Test fun foundVersionSurvivesRestart() = runBlocking {
+        // Результат проверки из другого теста живёт в объекте — забываем, как после перезапуска.
+        AppUpdate::class.java.getDeclaredField("lastCheck").apply { isAccessible = true }.set(AppUpdate, null)
         val prefs = context.getSharedPreferences("obs_update_check", Context.MODE_PRIVATE)
         prefs.edit().putLong("last_ms", System.currentTimeMillis()).commit()
         AppUpdate.saveFound(context, release("99.0.0"))

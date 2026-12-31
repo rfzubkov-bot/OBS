@@ -32,6 +32,16 @@ var releaseHosts = map[string]bool{
 	"release-assets.githubusercontent.com": true,
 	// 2.2.60: регистрация профиля WARP, когда оператор закрыл этот адрес.
 	"api.cloudflareclient.com": true,
+	// 3.0.7: обновление списка российских сайтов.
+	"raw.githubusercontent.com": true,
+	// 3.0.7: «Проверка сайтов» — без этих имён все сайты «через туннель» не открывались.
+	"www.youtube.com":   true,
+	"www.instagram.com": true,
+	"web.telegram.org":  true,
+	"discord.com":       true,
+	"www.google.com":    true,
+	"vk.com":            true,
+	"ya.ru":             true,
 }
 
 // releaseTarget — разрешён ли CONNECT на адрес вида host:port.

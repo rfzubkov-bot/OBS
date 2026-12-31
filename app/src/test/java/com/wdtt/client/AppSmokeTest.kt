@@ -1,7 +1,7 @@
 package com.wdtt.client
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Rule
@@ -37,9 +37,9 @@ class AppSmokeTest {
         compose.onNodeWithText("Вставить из буфера обмена").assertExists()
         compose.activity.onBackPressedDispatcher.onBackPressed()
         step(1000)
-        compose.onNodeWithText("Обход").performClick()
+        compose.onNodeWithContentDescription("Обход", substring = true).performClick()
         step(3000)
-        compose.onNodeWithText("Главная").performClick()
+        compose.onNodeWithContentDescription("Главная", substring = true).performClick()
         step(1500)
     }
 }

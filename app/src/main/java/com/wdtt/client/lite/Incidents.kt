@@ -81,10 +81,16 @@ object Incidents {
         }
         if (e.written) {
             write(app, "${stampFormat().format(Date(end.time))} $END_TAG через ${SessionSummary.duration(ms)} · $result", emptyList())
+        } else if (end.state == Uptime.Paused && weakPause(RawLog.snapshot(), e.since)) {
+            // 3.0.7: VPN сам встал на паузу в слабой сети — это не сбой.
         } else if (counts(e.drop, works, ms)) {
             write(app, line(e.since, e.drop, ms, result, e.facts), e.context)
         }
     }
+
+    /** С начала эпизода клиент встал на паузу из-за слабой сети. */
+    internal fun weakPause(log: List<String>, since: Long): Boolean =
+        DailyReport.since(log.asSequence(), stampFormat().format(Date(since))).any { "Слабая сеть (" in it }
 
     internal fun counts(drop: Boolean, works: Boolean, ms: Long): Boolean =
         ms >= if (works && !drop) SLOW_CONNECT_MS else FACTS_AFTER_MS

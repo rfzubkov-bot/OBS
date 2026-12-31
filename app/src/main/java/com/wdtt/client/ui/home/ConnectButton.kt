@@ -1,7 +1,6 @@
 package com.wdtt.client.ui.home
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -12,61 +11,75 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wdtt.client.lite.PowerLevel
-import kotlin.math.cos
-import kotlin.math.sin
 
 enum class TunnelUiState { Off, Connecting, On }
 
+/** Барашек рисуется в квадрате 320×320. */
+private const val VIEW = 320f
+
+private val Gold = Color(0xFFF2B63D)
+private val Ink = Color(0xFF2F1218)
+private val Skin = Color(0xFFF8D5B8)
+private val Ear = Color(0xFFE5B48F)
+
+private fun path(d: String): Path = PathParser().parsePathString(d).toPath()
+
+private class LambPaths {
+    val hornLeft = path("M114 128C78 112 66 156 92 166C114 172 118 142 98 142")
+    val hornRight = path("M206 128C242 112 254 156 228 166C206 172 202 142 222 142")
+    val hat = path("M122 100Q132 46 160 34Q188 46 198 100Z")
+    val hatLines = path("M160 36V100M140 62L133 98M180 62L187 98")
+    val hatBand = path("M114 98Q160 112 206 98L198 118Q160 128 122 118Z")
+    val tassel = path("M160 36Q178 28 182 46")
+    val tasselEnd = path("M177 44h10l3 18h-16z")
+    val sadBrows = path("M128 138l18-7M192 138l-18-7")
+    val sadMouth = path("M146 188Q160 176 174 188")
+    val tear = path("M184 160q-8 12 0 14q8-2 0-14z")
+    val happyEyes = path("M128 151Q138 138 148 151M172 151Q182 138 192 151")
+    val happyMouth = path("M140 176Q160 204 180 176Z")
+    val nose = path("M152 163h16l-8 9z")
+    val scarf = path("M114 196Q160 226 206 196L210 212Q160 242 110 212Z")
+    val scarfEnd = path("M180 218l22-6l10 46l-22 5z")
+}
+
 /**
- * Round connect button. Flat level-colored core; around it, depending on state and level:
- * a progress arc while connecting, radiating rings when connected and, at the maximum level,
- * a rotating neon rim, a soft glow and orbiting sparks. Decorative speeds ease smoothly
- * between «off» and «on» instead of jumping.
+ * 3.0.7: кнопка подключения — барашек. Выключен — грустный на сером круге, подключается —
+ * покачивается на оранжевом, подключён — улыбается и подпрыгивает на красном.
+ * Выключенная кнопка не перерисовывается на каждом кадре.
  */
 @Composable
 fun ConnectButton(
@@ -74,269 +87,141 @@ fun ConnectButton(
     blend: Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Real connection stages; null — the client does not report them, a timed arc is shown. */
+    /** Real connection stages; null — the client does not report them. */
     stages: com.wdtt.client.lite.StageView? = null,
 ) {
-    // blend is the power thumb position 0..1: blue → green on the first half,
-    // green → neon on the second. Every layer mixes by it, so dragging the slider
-    // repaints the button continuously.
-    val g = (blend * 2f).coerceIn(0f, 1f)
-    val k = ((blend - 0.5f) * 2f).coerceIn(0f, 1f)
-    val stableColors = levelColors(PowerLevel.Stable)
-    val balancedColors = levelColors(PowerLevel.Balanced)
-    val neon = levelColors(PowerLevel.Maximum).neon
-    val accent = lerp(stableColors.accent, balancedColors.accent, g)
-    val onAccent = lerp(stableColors.onAccent, balancedColors.onAccent, g)
-    val live = state != TunnelUiState.Off
     val on = state == TunnelUiState.On
-    val motion = rememberMotionScale()
-    val reduced = motion < 1f
-
-    // Shared clock for every rotating layer. Speed (turns per second) eases toward the target.
-    val speed by animateFloatAsState(
-        targetValue = if (live) 1f else 0.24f,
-        animationSpec = tween(1400),
-        label = "speed",
-    )
-    var phase by remember { mutableFloatStateOf(0f) }
-    // Выключенный VPN — кнопка стоит: анимация на каждом кадре грела телефон и давала рывки.
-    LaunchedEffect(live) {
-        var last = 0L
-        while (live) {
-            withFrameNanos { t ->
-                if (last != 0L) phase += (t - last) / 1e9f * speed * motion
-                last = t
-            }
-        }
+    val connecting = state == TunnelUiState.Connecting
+    val moving = state != TunnelUiState.Off && rememberMotionScale() >= 1f
+    val paths = remember { LambPaths() }
+    // Фазы читаются только при рисовании: пересборки экрана на каждом кадре нет.
+    val still = remember { mutableFloatStateOf(0f) }
+    var hop: State<Float> = still
+    var sway: State<Float> = still
+    var spin: State<Float> = still
+    if (moving) {
+        val t = rememberInfiniteTransition(label = "lamb")
+        hop = t.animateFloat(0f, 1f, infiniteRepeatable(tween(450), RepeatMode.Reverse), label = "hop")
+        sway = t.animateFloat(-1f, 1f, infiniteRepeatable(tween(300), RepeatMode.Reverse), label = "sway")
+        spin = t.animateFloat(0f, 360f, infiniteRepeatable(tween(14_000, easing = LinearEasing)), label = "spin")
     }
-
-    val surface = MaterialTheme.colorScheme.surface
-    val onF by animateFloatAsState(if (on) 1f else 0f, tween(400), label = "on")
-    val connF by animateFloatAsState(if (state == TunnelUiState.Connecting) 1f else 0f, tween(600), label = "connecting")
-    val core = lerp(lerp(surface, Neon.Night, k), lerp(accent, Neon.Night, k), onF)
-    val glyph = lerp(lerp(accent, Neon.NightFaint, k), lerp(onAccent, Neon.NightText, k), onF)
-    val neonGlow = k * (0.3f + 0.6f * onF)
-    // Balanced level: a restrained motion of its own, strongest exactly in the middle.
-    val bal = (1f - kotlin.math.abs(blend - 0.5f) * 2f).coerceIn(0f, 1f)
-    val sparks = k
-
+    val disc by animateColorAsState(
+        when (state) {
+            TunnelUiState.Off -> Color(0xFF8D8580)
+            TunnelUiState.Connecting -> Color(0xFFD9662F)
+            TunnelUiState.On -> Color(0xFFC0161F)
+        },
+        tween(600), label = "disc",
+    )
+    val stageFill by animateFloatAsState(
+        targetValue = stages?.let { (if (it.failed) it.index + 1f else it.index.toFloat()) / it.total.coerceAtLeast(1) } ?: 0f,
+        animationSpec = tween(650), label = "stageFill",
+    )
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val press by animateFloatAsState(
         if (pressed) 0.93f else 1f,
         spring(dampingRatio = 0.45f, stiffness = 600f), label = "press",
     )
-
-    // Connecting arc: fills once per attempt, while the whole arc turns.
-    val arc = remember { Animatable(0f) }
-    LaunchedEffect(state) {
-        if (state == TunnelUiState.Connecting) {
-            arc.snapTo(0f)
-            arc.animateTo(0.92f, tween(6000, easing = LinearEasing))
-        } else {
-            arc.snapTo(0f)
-        }
-    }
-
-    // Stage ring: segments fill up to the reported stage; the fill glides between stages.
-    val stageFill by animateFloatAsState(
-        targetValue = stages?.let { if (it.failed) it.index + 1f else it.index.toFloat() } ?: 0f,
-        animationSpec = tween(650),
-        label = "stageFill",
-    )
-
-    val ripple = rememberInfiniteTransition(label = "ripple")
-    val ripplePhase by ripple.animateFloat(
-        0f, 1f, infiniteRepeatable(tween(2700, easing = LinearEasing), RepeatMode.Restart), label = "rp",
-    )
-
     val label = when (state) {
         TunnelUiState.Off -> "Подключиться"
         TunnelUiState.Connecting -> "Подключение"
         TunnelUiState.On -> "Отключиться"
     }
-
-    Box(modifier.size(236.dp), contentAlignment = Alignment.Center) {
-        // Radiating rings, three staggered.
-        if (on && !reduced) {
-            Canvas(Modifier.size(236.dp)) {
-                for (i in 0 until 3) {
-                    val p = (ripplePhase + i / 3f) % 1f
-                    val r = size.minDimension / 2f * (0.71f + 0.29f * p)
-                    drawCircle(
-                        color = lerp(accent, neon[1], k),
-                        radius = r,
-                        alpha = 0.7f * (1f - p),
-                        style = Stroke(width = 2.dp.toPx()),
-                    )
+    Box(
+        modifier
+            .size(236.dp)
+            .scale(press)
+            .clickable(interactionSource = interaction, indication = null, onClickLabel = label, onClick = onClick),
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            scale(size.minDimension / VIEW, pivot = Offset.Zero) {
+                val c = Offset(160f, 160f)
+                if (on) rotate(spin.value, c) {
+                    drawCircle(Gold, 148f, c, style = Stroke(6f, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 32.75f))))
                 }
-            }
-        }
-        // Light behind the disc: off, a dim source drifts and shows as a crescent; connecting,
-        // it goes round; connected, it settles in the middle and breathes as an even corona.
-        if (!reduced) {
-            Canvas(Modifier.size(236.dp)) {
-                val r = size.minDimension / 2f
-                val shift = r * 0.2f * (1f - onF)
-                val at = center + Offset(cos(phase * 2.4f) * shift, sin(phase * 2.4f) * shift)
-                val breath = 0.5f + 0.5f * sin(phase * 2.4f)
-                val power = (0.3f + 0.3f * connF + onF * (0.05f + 0.15f * breath)) * (1f - 0.5f * k)
-                val glow = lerp(accent, neon[1], k)
-                val reach = r - shift
-                drawCircle(
-                    Brush.radialGradient(
-                        0f to glow.copy(alpha = power), 0.62f to glow.copy(alpha = power), 1f to Color.Transparent,
-                        center = at, radius = reach,
-                    ),
-                    radius = reach, center = at,
-                )
-            }
-        }
-        // Neon glow behind the rim: a wide rotating sweep ring faded in and out by a radial
-        // mask. Drawn, not blurred, so nothing is clipped to a square on any device.
-        if (neonGlow > 0f) {
-            Canvas(
-                Modifier
-                    .size(236.dp)
-                    .alpha(neonGlow)
-                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen),
-            ) {
-                val r = size.minDimension / 2f
-                rotate(phase * 120f) {
-                    drawCircle(Brush.sweepGradient(neon + neon.first()), radius = r * 0.83f, style = Stroke(width = r * 0.34f))
-                }
-                drawCircle(
-                    Brush.radialGradient(
-                        0f to Color.Transparent, 0.62f to Color.Transparent,
-                        0.8f to Color.Black, 1f to Color.Transparent,
-                        center = center, radius = r,
-                    ),
-                    radius = r,
-                    blendMode = BlendMode.DstIn,
-                )
-            }
-        }
-        // Track ring: soft level tint, or a rotating neon rim at the maximum.
-        Canvas(Modifier.size(196.dp)) {
-            val w = 7.dp.toPx()
-            val r = size.minDimension / 2f - w / 2f
-            if (k < 1f) drawCircle(color = accent, radius = r, alpha = 0.16f * (1f - k), style = Stroke(width = w))
-            // Balanced: one soft highlight gliding slowly along the ring.
-            if (bal > 0f) {
-                rotate(phase * 75f) {
-                    drawCircle(
-                        brush = Brush.sweepGradient(
-                            0f to Color.Transparent, 0.72f to Color.Transparent,
-                            0.97f to accent, 1f to Color.Transparent,
-                        ),
-                        radius = r,
-                        alpha = bal * (0.35f + 0.4f * onF),
-                        style = Stroke(width = w, cap = StrokeCap.Round),
-                    )
-                }
-            }
-            if (k > 0f) {
-                rotate(phase * 120f) {
-                    drawCircle(
-                        brush = Brush.sweepGradient(neon + neon.first()),
-                        radius = r,
-                        alpha = k * (0.7f + 0.3f * onF),
-                        style = Stroke(width = 3.dp.toPx()),
-                    )
-                }
-            }
-            // After a failed attempt the ring stays, with the failed stage in red,
-            // until the next attempt resets it.
-            if (stages != null && (state == TunnelUiState.Connecting || stages.failed)) {
-                // One segment per stage: done ones full, the current one breathing and
-                // filling, pending ones faint, a failed one red.
-                val n = stages.total.coerceAtLeast(1)
-                val gap = if (n > 1) 6f else 0f
-                val seg = 360f / n
-                val pulse = 0.5f + 0.5f * sin(phase * 7f)
-                val stroke = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
-                val color = lerp(accent, Neon.NightText, k)
-                for (i in 0 until n) {
-                    val start = -90f + i * seg + gap / 2f
-                    val sweep = seg - gap
-                    drawArc(color.copy(alpha = 0.16f), start, sweep, false, style = stroke)
-                    val fill = (stageFill - i).coerceIn(0f, 1f)
-                    val isFailed = stages.failed && i == stages.index
-                    when {
-                        isFailed -> drawArc(Color(0xFFEF4444), start, sweep, false, style = stroke)
-                        fill > 0f -> drawArc(color, start, sweep * fill, false, style = stroke)
-                    }
-                    if (!stages.failed && state == TunnelUiState.Connecting && i == stages.index && fill < 1f) {
-                        drawArc(color.copy(alpha = 0.25f + 0.45f * pulse), start, sweep, false, style = stroke)
-                    }
-                }
-            } else if (arc.value > 0f) {
-                rotate(-90f + phase * 360f * 0.6f) {
+                drawCircle(disc, 132f, c)
+                drawCircle(Gold, 132f, c, style = Stroke(5f))
+                if (stageFill > 0f && !on) {
                     drawArc(
-                        color = lerp(accent, Neon.NightText, k),
-                        startAngle = 0f,
-                        sweepAngle = 360f * arc.value,
-                        useCenter = false,
-                        style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
+                        if (stages?.failed == true) Color(0xFFD32F2F) else Color.White,
+                        -90f, 360f * stageFill, useCenter = false,
+                        topLeft = Offset(16f, 16f), size = Size(288f, 288f), style = Stroke(9f, cap = StrokeCap.Round),
                     )
                 }
-            }
-        }
-        // Orbiting sparks, maximum level only.
-        if (sparks > 0f) {
-            Canvas(Modifier.size(208.dp).alpha(sparks)) {
-                val outer = size.minDimension / 2f
-                val inner = outer - 12.dp.toPx()
-                val c = Offset(size.width / 2f, size.height / 2f)
-                val spots = listOf(
-                    Triple(outer, 0f, 0), Triple(outer, 120f, 2), Triple(outer, 240f, 0),
-                    Triple(inner, 90f, 1), Triple(inner, 270f, 3),
-                )
-                spots.forEachIndexed { i, (radius, start, colorIndex) ->
-                    val dir = if (radius == inner) -1f else 1f
-                    val deg = start + dir * phase * 360f / 6.6f
-                    val rad = Math.toRadians(deg.toDouble())
-                    val twinkle = 0.5f + 0.5f * sin((phase * (2.2f + i * 0.4f) + i) * 2f * Math.PI.toFloat())
-                    val base = if (i == 1) 2.5.dp.toPx() else 3.5.dp.toPx()
-                    val p = c + Offset((radius * cos(rad)).toFloat(), (radius * sin(rad)).toFloat())
-                    val color = if (radius == inner) Color.White else neon[colorIndex]
-                    drawCircle(color.copy(alpha = 0.35f), radius = base * (1.4f + 1.6f * twinkle), center = p)
-                    drawCircle(color, radius = base * (0.6f + 0.9f * twinkle), center = p, alpha = 0.45f + 0.55f * twinkle)
+                if (connecting) {
+                    rotate(3f * sway.value, Offset(160f, 250f)) { lamb(paths, state, 0f) }
+                } else {
+                    translate(top = if (on) -10f * hop.value else 0f) { lamb(paths, state, if (on) 3f * sway.value else 0f) }
                 }
             }
         }
-        // Core.
-        Box(
-            Modifier
-                .size(156.dp)
-                .scale(press)
-                .shadow((14f * onF * (1f - k)).dp, CircleShape, ambientColor = accent, spotColor = accent)
-                .background(core, CircleShape)
-                .border(2.dp, accent.copy(alpha = 0.8f * (1f - onF) * (1f - k)), CircleShape)
-                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-                .semantics { contentDescription = label },
-            contentAlignment = Alignment.Center,
-        ) {
-            val glow = k > 0.5f && on
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(
-                    Icons.Rounded.PowerSettingsNew,
-                    contentDescription = null,
-                    tint = glyph,
-                    modifier = Modifier
-                        .size(46.dp)
-                        .alpha(if (state == TunnelUiState.Connecting) 0.55f + 0.45f * ((sin(phase * 9f) + 1f) / 2f) else 1f),
-                )
-                Text(
-                    label,
-                    style = TextStyle(
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = glyph,
-                        shadow = if (glow) Shadow(neon[1].copy(alpha = k), blurRadius = 16f) else null,
-                    ),
-                )
-            }
+        Text(
+            label,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .background(MaterialTheme.colorScheme.surface, CircleShape)
+                .padding(horizontal = 8.dp, vertical = 1.dp),
+        )
+    }
+}
+
+private fun DrawScope.lamb(p: LambPaths, state: TunnelUiState, tasselAngle: Float) {
+    val off = state == TunnelUiState.Off
+    val on = state == TunnelUiState.On
+    val wool = if (on) Color(0xFFFFF8EC) else Color(0xFFEEE9E2)
+    fun dot(color: Color, x: Float, y: Float, r: Float) = drawCircle(color, r, Offset(x, y))
+    fun oval(color: Color, cx: Float, cy: Float, rx: Float, ry: Float, angle: Float = 0f) =
+        rotate(angle, Offset(cx, cy)) { drawOval(color, Offset(cx - rx, cy - ry), Size(rx * 2, ry * 2)) }
+    fun line(shape: Path, color: Color, width: Float) = drawPath(shape, color, style = Stroke(width, cap = StrokeCap.Round))
+
+    for (x in floatArrayOf(122f, 180f)) drawRoundRect(Ink, Offset(x, 238f), Size(18f, 38f), CornerRadius(8f))
+    listOf(
+        Triple(105f, 205f, 32f), Triple(215f, 205f, 32f), Triple(125f, 235f, 30f), Triple(160f, 242f, 32f),
+        Triple(195f, 235f, 30f), Triple(110f, 175f, 24f), Triple(210f, 175f, 24f),
+    ).forEach { (x, y, r) -> dot(wool, x, y, r) }
+    oval(wool, 160f, 205f, 60f, 42f)
+    // Уши: у грустного опущены.
+    oval(Ear, 94f, if (off) 178f else 162f, 24f, 10f, if (off) -35f else 10f)
+    oval(Ear, 226f, if (off) 178f else 162f, 24f, 10f, if (off) 35f else -10f)
+    drawRoundRect(Skin, Offset(112f, 108f), Size(96f, 100f), CornerRadius(46f))
+    val horn = if (on) Gold else Color(0xFFB9A27A)
+    line(p.hornLeft, horn, 12f)
+    line(p.hornRight, horn, 12f)
+    listOf(Triple(128f, 116f, 15f), Triple(149f, 110f, 17f), Triple(172f, 110f, 17f), Triple(193f, 116f, 15f))
+        .forEach { (x, y, r) -> dot(wool, x, y, r) }
+    drawPath(p.hat, Color.White)
+    line(p.hatLines, Ink, 3f)
+    drawPath(p.hatBand, Ink)
+    rotate(tasselAngle, Offset(160f, 36f)) {
+        line(p.tassel, Ink, 3f)
+        drawPath(p.tasselEnd, Ink)
+    }
+    when (state) {
+        TunnelUiState.Off -> {
+            line(p.sadBrows, Ink, 4f)
+            oval(Ink, 138f, 150f, 5f, 6f)
+            oval(Ink, 182f, 150f, 5f, 6f)
+            line(p.sadMouth, Ink, 4f)
+            drawPath(p.tear, Color(0xFF6DB7F0))
+        }
+        TunnelUiState.Connecting -> {
+            oval(Ink, 138f, 148f, 6f, 8f)
+            oval(Ink, 182f, 148f, 6f, 8f)
+            oval(Ink, 160f, 184f, 6f, 5f)
+        }
+        TunnelUiState.On -> {
+            line(p.happyEyes, Ink, 5f)
+            drawPath(p.happyMouth, Color(0xFF7D1220))
+            line(p.happyMouth, Ink, 4f)
+            oval(Color(0xBFF08A80), 128f, 170f, 11f, 7f)
+            oval(Color(0xBFF08A80), 192f, 170f, 11f, 7f)
         }
     }
+    drawPath(p.nose, Ink)
+    drawPath(p.scarf, Color(0xFFB5121B))
+    drawPath(p.scarfEnd, Color(0xFF7D0C18))
 }

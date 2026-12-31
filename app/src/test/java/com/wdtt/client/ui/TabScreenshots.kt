@@ -1,5 +1,7 @@
 package com.wdtt.client.ui
 
+import androidx.compose.foundation.background
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -25,13 +27,13 @@ import org.robolectric.annotation.GraphicsMode
 class TabScreenshots {
     @get:Rule val compose = createComposeRule()
 
-    private fun shot(name: String, arc: Boolean = false, content: @Composable () -> Unit) {
+    private fun shot(name: String, theme: String = "dark", content: @Composable () -> Unit) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ArdttTheme(themeMode = "dark") {
+            ArdttTheme(themeMode = theme) {
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
                     Box(Modifier.fillMaxSize()) {
-                        com.wdtt.client.ui.components.layout.ArdttBackdrop(arc = arc)
+                        Box(Modifier.fillMaxSize().background(com.wdtt.client.ui.minimal.Mini.palette().bg))
                         content()
                     }
                 }
@@ -45,7 +47,10 @@ class TabScreenshots {
     @Test fun apps() = shot("apps") { com.wdtt.client.ui.apps.AppsScreen(SettingsStore(LocalContext.current)) }
     @Test fun profiles() = shot("profiles") { com.wdtt.client.ui.profiles.ProfilesScreen(SettingsStore(LocalContext.current)) }
     @Test fun server() = shot("server") { com.wdtt.client.ui.server.ServerScreen() }
-    @Test fun home() = shot("home", arc = true) {
+    @Test fun home() = shot("home") {
+        com.wdtt.client.ui.home.HomeScreen(SettingsStore(LocalContext.current), onOpenProfiles = {})
+    }
+    @Test fun homeLight() = shot("home_light", theme = "light") {
         com.wdtt.client.ui.home.HomeScreen(SettingsStore(LocalContext.current), onOpenProfiles = {})
     }
     /** Неудачная попытка при продолжающемся подключении — не красная. */
@@ -54,7 +59,7 @@ class TabScreenshots {
         com.wdtt.client.TunnelManager.isConnecting.value = true
         com.wdtt.client.TunnelManager.connectionPipeline.value = com.wdtt.client.ConnectionPipelineState(current = step, failed = step, visible = true)
         try {
-            shot("home_retrying", arc = true) {
+            shot("home_retrying") {
                 com.wdtt.client.ui.home.HomeScreen(SettingsStore(LocalContext.current), onOpenProfiles = {})
             }
         } finally {

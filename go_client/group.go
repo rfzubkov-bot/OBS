@@ -167,7 +167,8 @@ func WorkerGroup(
 		if getVkAuthMode() == "account" {
 			invalidateInjectedTurnCreds(hash)
 		}
-		if getVkAuthMode() == vkAuthModeTeams && teamsDropStale(hash, credStreamID, time.Now().Add(-teamsFreshWindow)) {
+		// 3.0.7: без сети звонок не бросаем — новый всё равно не создать, а этот ещё жив.
+		if getVkAuthMode() == vkAuthModeTeams && routeAvailable() && teamsDropStale(hash, credStreamID, time.Now().Add(-teamsFreshWindow)) {
 			log.Printf("[TURN] Группа #%d: старый звонок VK Teams брошен, беру новые креды (%s)", groupID, reason)
 		}
 		u, p, urls, refreshErr := GetCreds(ctx, hash, credStreamID)

@@ -94,16 +94,28 @@ object ProfilesUi {
     val openAdd = androidx.compose.runtime.mutableStateOf(false)
 }
 
+private object LastShown {
+    var profiles: List<ConnectionProfile> = emptyList()
+    var activeId = ""
+    var subscriptions: List<ProfileSubscription> = emptyList()
+}
+
 @Composable
 fun ProfilesScreen(settingsStore: SettingsStore) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { ProfilesStore(context) }
-    val profiles by store.profiles.collectAsStateWithLifecycle(emptyList())
-    val activeId by settingsStore.currentProfileId.collectAsStateWithLifecycle("")
+    // 3.0.7: первый кадр — с прошлыми значениями, а не с пустым списком: иначе экран «прыгает».
+    val profiles by store.profiles.collectAsStateWithLifecycle(LastShown.profiles)
+    val activeId by settingsStore.currentProfileId.collectAsStateWithLifecycle(LastShown.activeId)
     val running by TunnelManager.running.collectAsStateWithLifecycle()
     val ping by TunnelManager.pingMs.collectAsStateWithLifecycle()
-    val subscriptions by store.subscriptions.collectAsStateWithLifecycle(emptyList())
+    val subscriptions by store.subscriptions.collectAsStateWithLifecycle(LastShown.subscriptions)
+    androidx.compose.runtime.SideEffect {
+        LastShown.profiles = profiles
+        LastShown.activeId = activeId
+        LastShown.subscriptions = subscriptions
+    }
 
     var addOpen by remember { mutableStateOf(false) }
     val addRequested by ProfilesUi.openAdd

@@ -2,6 +2,11 @@ package com.wdtt.client
 
 import android.content.Context
 import android.util.Log
+import com.wdtt.client.lite.AppUpdate
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.URL
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -33,10 +38,64 @@ object RuDirect {
 
     @Volatile private var memory: Pair<Long, List<Ipv4Cidr>>? = null
 
-    fun domains(context: Context): List<String> =
-        context.assets.open(ASSET).bufferedReader().useLines { lines ->
+    /** 3.0.7: списки, которые приложение само подтягивает с GitHub раз в сутки. */
+    private val SOURCES = listOf(
+        "https://raw.githubusercontent.com/itdoginfo/allow-domains/main/Russia/outside-raw.lst",
+        "https://raw.githubusercontent.com/hxehex/russia-mobile-internet-whitelist/main/whitelist.txt",
+    )
+    private const val REMOTE_FILE = "ru_direct_remote.txt"
+    private const val REMOTE_MAX = 2000
+    private val DOMAIN = Regex("^[a-z0-9-]+(\\.[a-z0-9-]+)+$")
+
+    /** Чужой список не должен увести заблокированное мимо туннеля. */
+    private val NEVER_DIRECT = listOf(
+        "youtube.com", "youtu.be", "googlevideo.com", "ytimg.com", "google.com", "instagram.com",
+        "cdninstagram.com", "facebook.com", "fbcdn.net", "whatsapp.com", "whatsapp.net", "telegram.org",
+        "t.me", "tiktok.com", "tiktokcdn.com", "twitter.com", "x.com", "discord.com", "discord.gg",
+    )
+
+    internal fun parse(text: String): List<String> =
+        text.lineSequence().map { it.substringBefore('#').trim().lowercase() }
+            .filter { d -> DOMAIN.matches(d) && d.any { it.isLetter() } }
+            .filter { d -> NEVER_DIRECT.none { d == it || d.endsWith(".$it") } }
+            .distinct().take(REMOTE_MAX).toList()
+
+    fun domains(context: Context): List<String> {
+        val bundled = context.assets.open(ASSET).bufferedReader().useLines { lines ->
             lines.map { it.substringBefore('#').trim().lowercase() }.filter { it.isNotEmpty() }.toList()
         }
+        val remote = runCatching { parse(File(context.filesDir, REMOTE_FILE).readText()) }.getOrDefault(emptyList())
+        return (bundled + remote).distinct()
+    }
+
+    /** Свежие списки: через туннель, если он поднят, иначе напрямую. Не вышло — остаётся прежний. */
+    private fun download(context: Context) {
+        val file = File(context.filesDir, REMOTE_FILE)
+        if (System.currentTimeMillis() - file.lastModified() < CACHE_TTL_MS) return
+        val (host, port) = AppUpdate.TUNNEL_PROXY.split(':')
+        val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress(host, port.toInt()))
+        val parts = SOURCES.map { url ->
+            listOf(proxy, Proxy.NO_PROXY).firstNotNullOfOrNull { via ->
+                runCatching {
+                    val conn = URL(url).openConnection(via) as HttpURLConnection
+                    conn.connectTimeout = 6_000
+                    conn.readTimeout = 10_000
+                    try {
+                        check(conn.responseCode == 200)
+                        conn.inputStream.bufferedReader().readText().takeIf { it.length < 500_000 }
+                    } finally {
+                        conn.disconnect()
+                    }
+                }.getOrNull()
+            }
+        }
+        // Только целиком: с половиной списка часть сайтов вернулась бы в туннель.
+        if (parts.any { it == null }) return
+        val list = parse(parts.joinToString("\n"))
+        if (list.isEmpty()) return
+        file.writeText(list.joinToString("\n"))
+        TunnelManager.addNetworkLog("[ОБХОД] Список российских сайтов обновлён: ${domains(context).size}")
+    }
 
     /** Networks to exclude from the tunnel; empty when the switch is off. Blocking. */
     fun cidrs(context: Context): List<Ipv4Cidr> {
@@ -67,6 +126,7 @@ object RuDirect {
             try {
                 val store = SettingsStore(app)
                 if (!store.ruDirect.first()) return@launch
+                runCatching { download(app) }.onFailure { Log.w(TAG, "list update failed: ${it.message}") }
                 val fresh = resolve(app, store.resolveGoDnsArg())
                 if (fresh.isEmpty()) return@launch
                 val changed = memory?.second != fresh

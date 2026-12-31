@@ -12,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -234,7 +235,7 @@ fun ServerScreen() {
                 item(key = "update-" + selected.id) { Pad { UpdateBanner(selected) } }
                 // 2.2.71: сводка для админа — всегда сверху, на любой вкладке.
                 if (summaryInfo != null || summaryKeys.isNotEmpty()) {
-                    item(key = "summary-" + selected.id) { Pad { KeysSummary(summaryKeys, summaryInfo) } }
+                    item(key = "summary-" + selected.id) { Pad { KeysSummary(summaryKeys, summaryInfo, selected.id) { AdminApi.reports(selected).getOrNull() } } }
                 }
                 item(key = "tabs") {
                     Pad {
@@ -1782,13 +1783,112 @@ private fun BackupSection(server: OwnServer) {
 
 /** 2.2.71: сводка сверху вкладки «Сервер»: загрузка, трафик, ключи; обновляется раз в 10 с. */
 
+/** Что известно о телефоне за сутки: белые списки, причины сбоев и сами сбои. */
+internal fun dropDetails(report: String, digest: ReportDigest.Device?, loaded: Boolean, failed: Boolean): List<String> = buildList {
+    if (report.isBlank()) { add("Отчёт с телефона ещё не приходил."); return@buildList }
+    val parts = report.split(" · ")
+    fun value(name: String) = parts.firstOrNull { it.startsWith("$name ") }?.removePrefix("$name ")
+    value("в белых списках")?.let { add(if (it == "0 с") "Белые списки за сутки: не было" else "Белые списки за сутки: были, $it") }
+    value("без связи")?.let { add("Без связи за сутки: $it") }
+    parts.firstOrNull { it.startsWith("маршрут: ") }?.let { add(it.replaceFirstChar(Char::uppercase)) }
+    when {
+        digest != null -> {
+            if (digest.causes.isEmpty()) add("Сбоев связи в отчёте нет.")
+            digest.causes.forEach { add("${it.title} — ${it.count}. ${it.advice}") }
+            digest.episodes.forEach { add(it) }
+        }
+        failed -> add("Разбор отчёта не загрузился.")
+        !loaded -> add("Загружаю разбор…")
+        else -> add("Подробного отчёта на сервере нет.")
+    }
+}
+
+/** 3.0.7: список по нажатию на плитку. */
+@Composable
+internal fun TileDialog(
+    title: String,
+    rows: List<Pair<String, String>>,
+    onDismiss: () -> Unit,
+    onReset: (() -> Unit)? = null,
+    /** Подробности строки; null — плитки не раскрываются. */
+    details: ((Int) -> List<String>)? = null,
+    initialOpen: Int = -1,
+) {
+    var open by remember(title) { mutableStateOf(initialOpen) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (rows.isEmpty()) Text("Пусто", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                rows.forEachIndexed { i, (name, value) ->
+                    // Каждый клиент — в своей плитке, чтобы список не сливался.
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                            .then(if (details != null) Modifier.clickable { open = if (open == i) -1 else i } else Modifier)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text(name, style = MaterialTheme.typography.bodyMedium)
+                        Text(value + if (details == null) "" else if (open == i) "  ▴" else "  ▾", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (details != null && open == i) details(i).forEach {
+                            Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Закрыть") } },
+        dismissButton = onReset?.let { reset -> { androidx.compose.material3.TextButton(onClick = reset) { Text("Сбросить счётчик") } } },
+    )
+}
+
 /** 2.2.71: ключей, в сети, потоков сейчас, трафик и обрывы из сводок телефонов. */
 @Composable
-internal fun KeysSummary(keys: List<ObsKey>, info: ServerInfo? = null) {
+internal fun KeysSummary(
+    keys: List<ObsKey>,
+    info: ServerInfo? = null,
+    serverId: String = "",
+    reports: suspend () -> String? = { null },
+) {
     val p = com.wdtt.client.ui.minimal.Mini.palette()
     val online = remember(keys) { keys.count { ObsLinks.status(it) == KeyStatus.Online } }
     val streams = remember(keys) { keys.sumOf { k -> k.devices.sumOf { it.streams } } }
-    val drops = remember(keys) { keys.sumOf { k -> k.devices.sumOf { KeyDrops.of(it.report) } } }
+    // Что раскрыто по нажатию на плитку: «apps», «online» или «drops».
+    var sheet by remember { mutableStateOf<String?>(null) }
+    var resetTick by remember(serverId) { mutableStateOf(0) }
+    val context = LocalContext.current
+    val named = remember(keys) {
+        keys.flatMap { k ->
+            k.devices.map { d ->
+                val device = d.custom.ifBlank { d.name }.ifBlank { d.model }.ifBlank { "устройство" }
+                Triple("${k.password.hashCode()}:${d.id}", "${k.label.ifBlank { "Без названия" }} · $device", d)
+            }
+        }
+    }
+    val deviceDrops = remember(keys, resetTick) {
+        com.wdtt.client.servers.DropCounter.apply(context, serverId, named.associate { it.first to KeyDrops.of(it.third.report) })
+    }
+    // Разбор отчётов телефонов: грузится, когда открыли «Потоки и обрывы».
+    var digests by remember(serverId) { mutableStateOf<Map<String, ReportDigest.Device>?>(null) }
+    var digestsFailed by remember(serverId) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(sheet, serverId) {
+        if (sheet != "drops") return@LaunchedEffect
+        digestsFailed = false
+        val text = reports()
+        if (text == null) digestsFailed = true
+        else digests = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ReportDigest.parse(text) }
+    }
+    val labels = remember(keys) {
+        keys.flatMap { k -> k.devices.map { "${k.password.hashCode()}:${it.id}" to k.label } }.toMap()
+    }
+    val resetAt = remember(serverId, resetTick) { com.wdtt.client.servers.DropCounter.resetAt(context, serverId) }
+    val sinceReset = resetAt > 0 && System.currentTimeMillis() - resetAt < 24 * 3600_000L
+    val drops = deviceDrops.values.sum()
+    val tile = { name: String ->
+        Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = "Показать список") { sheet = name }
+    }
     val reported = remember(keys) { keys.any { k -> k.devices.any { it.report.isNotBlank() } } }
     val traffic = remember(keys) { keys.sumOf { it.downBytes + it.upBytes } }
     // Версии приложения на устройствах: сколько уже на этой (последней) версии.
@@ -1822,8 +1922,8 @@ internal fun KeysSummary(keys: List<ObsKey>, info: ServerInfo? = null) {
                         color = p.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1,
                     )
                 }
-                com.wdtt.client.ui.minimal.MCard(Modifier.weight(1f)) {
-                    com.wdtt.client.ui.minimal.MLabel("Обновились")
+                com.wdtt.client.ui.minimal.MCard(Modifier.weight(1f).then(tile("apps"))) {
+                    com.wdtt.client.ui.minimal.MLabel("Обновились ›")
                     com.wdtt.client.ui.minimal.MBig(if (apps.isEmpty()) "0" else "$updated/${apps.size}", size = 26.sp)
                     Text("до версии $latest", color = if (apps.isNotEmpty() && updated == apps.size) p.ok else p.muted,
                         style = MaterialTheme.typography.bodySmall, maxLines = 1)
@@ -1831,14 +1931,14 @@ internal fun KeysSummary(keys: List<ObsKey>, info: ServerInfo? = null) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            com.wdtt.client.ui.minimal.MCard(Modifier.weight(1f)) {
-                com.wdtt.client.ui.minimal.MLabel("Ключи")
+            com.wdtt.client.ui.minimal.MCard(Modifier.weight(1f).then(tile("online"))) {
+                com.wdtt.client.ui.minimal.MLabel("Ключи ›")
                 com.wdtt.client.ui.minimal.MBig("${keys.size}", size = 26.sp)
                 Text("в сети $online", color = if (online > 0) p.ok else p.muted, style = MaterialTheme.typography.bodySmall)
             }
-            com.wdtt.client.ui.minimal.MCard(Modifier.weight(1f)) {
+            com.wdtt.client.ui.minimal.MCard(Modifier.weight(1f).then(tile("drops"))) {
                 // 3.0.1: «потоки / обрывы» — потоки сейчас чёрным, обрывы за сутки красным.
-                com.wdtt.client.ui.minimal.MLabel(if (reported) "Потоки / обрывы" else "Потоков сейчас")
+                com.wdtt.client.ui.minimal.MLabel(if (reported) "Потоки / обрывы ›" else "Потоков сейчас ›")
                 Text(
                     androidx.compose.ui.text.buildAnnotatedString {
                         append("$streams")
@@ -1850,7 +1950,7 @@ internal fun KeysSummary(keys: List<ObsKey>, info: ServerInfo? = null) {
                     color = p.ink, fontSize = 26.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                     letterSpacing = (-0.5).sp, maxLines = 1, softWrap = false,
                 )
-                Text(if (reported) "сейчас / за сутки" else "обрывы — после обновления сервера",
+                Text(if (!reported) "обрывы — после обновления сервера" else if (sinceReset) "сейчас / после сброса" else "сейчас / за сутки",
                     color = p.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
         }
@@ -1871,6 +1971,40 @@ internal fun KeysSummary(keys: List<ObsKey>, info: ServerInfo? = null) {
                     )
                 }
             }
+        }
+    }
+    val version = latest
+    when (sheet) {
+        "apps" -> TileDialog(
+            "Обновились: $updated из ${apps.size}",
+            named.filter { it.third.app.isNotBlank() }.sortedBy { it.third.app == version }
+                .map { (_, name, d) -> name to if (d.app == version) "обновлено, $version" else "старая версия ${d.app}" },
+            onDismiss = { sheet = null },
+        )
+        "online" -> {
+            val now = named.filter { it.third.online }
+            TileDialog(
+                "Сейчас в сети: ${now.size}",
+                now.map { (_, name, d) -> name to "потоков ${d.streams}" },
+                onDismiss = { sheet = null },
+            )
+        }
+        "drops" -> {
+            val shown = named.filter { it.third.streams > 0 || (deviceDrops[it.first] ?: 0) > 0 }
+                .sortedByDescending { deviceDrops[it.first] ?: 0 }
+            TileDialog(
+            if (sinceReset) "Потоки и обрывы после сброса" else "Потоки и обрывы за сутки",
+            shown.map { (id, name, d) -> name to "потоков ${d.streams} · обрывов ${deviceDrops[id] ?: 0}" },
+            details = { i ->
+                val (id, _, d) = shown[i]
+                dropDetails(d.report, digests?.get(ReportDigest.key(labels[id].orEmpty(), d.model)), digests != null, digestsFailed)
+            },
+            onDismiss = { sheet = null },
+            onReset = {
+                com.wdtt.client.servers.DropCounter.reset(context, serverId, named.associate { it.first to KeyDrops.of(it.third.report) })
+                resetTick++
+            },
+            )
         }
     }
 }

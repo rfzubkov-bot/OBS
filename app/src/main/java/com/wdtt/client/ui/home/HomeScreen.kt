@@ -279,6 +279,7 @@ fun HomeScreen(settingsStore: SettingsStore, onOpenProfiles: () -> Unit, onAddPr
         // Кнопка рисуется в 236 dp; масштаб — под свободное место, не больше 290 dp.
         val side = minOf(340.dp, maxHeight - 40.dp, maxWidth - 24.dp).coerceAtLeast(120.dp)
         val k = side / 236.dp
+        SnowMountains(Modifier.matchParentSize())
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(Modifier.size(side), contentAlignment = Alignment.Center) {

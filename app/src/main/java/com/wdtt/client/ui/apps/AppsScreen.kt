@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.apps
 
+import androidx.compose.foundation.clickable
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -251,53 +252,51 @@ fun AppsScreen(settingsStore: SettingsStore) {
                         }
                     }
                 }
-                item(key = "ru-direct") {
+                // 3.0.7: переключатели свёрнуты в одну карточку, чтобы приложения были выше.
+                item(key = "rules") {
+                    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                     val ruDirect by settingsStore.ruDirect.collectAsStateWithLifecycle(true)
-                    val ruCount = remember { runCatching { com.wdtt.client.RuDirect.domains(context).size }.getOrDefault(0) }
-                    Column(Modifier.ruleCard(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        ArdttSwitchRow(
-                            title = "Российские сервисы напрямую",
-                            checked = ruDirect,
-                            onCheckedChange = { on -> scope.launch { settingsStore.saveRuDirect(on); if (on) com.wdtt.client.RuDirect.refreshInBackground(context) } },
-                        )
-                        Text(
-                            "Банки, Госуслуги, маркетплейсы, ВК и Яндекс — всего $ruCount сайтов — открываются мимо туннеля.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                item(key = "blocked-only") {
-                    val blockedOnly by settingsStore.blockedOnly.collectAsStateWithLifecycle(false)
-                    Column(Modifier.ruleCard(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        ArdttSwitchRow(
-                            title = "Через туннель только заблокированное",
-                            checked = blockedOnly,
-                            onCheckedChange = { on -> scope.launch { settingsStore.saveBlockedOnly(on) } },
-                        )
-                        Text(
-                            "Остальные сайты открываются напрямую, на полной скорости.\n" +
-                                "Действует со следующего подключения.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                // 2.2.15: «Напрямую, когда можно» — теперь канал «Прямой» в настройках («Канал входа»).
-                item(key = "block-quic") {
                     val blockQuic by settingsStore.blockQuic.collectAsStateWithLifecycle(true)
                     Column(Modifier.ruleCard(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        ArdttSwitchRow(
-                            title = "Ускорять видео",
-                            checked = blockQuic,
-                            onCheckedChange = { on -> scope.launch { settingsStore.saveBlockQuic(on) } },
-                        )
-                        Text(
-                            "YouTube, Instagram и сайты Google открываются быстрее.\n" +
-                                "Действует со следующего подключения.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Row(
+                            Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Российские сервисы и видео", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "Напрямую: ${if (ruDirect) "вкл" else "выкл"} · Ускорять видео: ${if (blockQuic) "вкл" else "выкл"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text(if (open) "▴" else "▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (open) {
+                            val ruCount = remember { runCatching { com.wdtt.client.RuDirect.domains(context).size }.getOrDefault(0) }
+                            ArdttSwitchRow(
+                                title = "Российские сервисы напрямую",
+                                checked = ruDirect,
+                                onCheckedChange = { on -> scope.launch { settingsStore.saveRuDirect(on); if (on) com.wdtt.client.RuDirect.refreshInBackground(context) } },
+                            )
+                            Text(
+                                "Банки, Госуслуги, маркетплейсы, ВК и Яндекс — всего $ruCount сайтов — открываются мимо туннеля.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            // 2.2.15: «Напрямую, когда можно» — теперь канал «Прямой» в настройках («Канал входа»).
+                            ArdttSwitchRow(
+                                title = "Ускорять видео",
+                                checked = blockQuic,
+                                onCheckedChange = { on -> scope.launch { settingsStore.saveBlockQuic(on) } },
+                            )
+                            Text(
+                                "YouTube, Instagram и сайты Google открываются быстрее.\n" +
+                                    "Действует со следующего подключения.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
                 if (sites.isEmpty()) {

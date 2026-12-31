@@ -93,6 +93,32 @@ class MinimalScreenshots {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/mini_netcard_open.png")
     }
 
+    @Test fun tileDialog() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ArdttTheme(themeMode = "light") {
+                com.wdtt.client.ui.server.TileDialog(
+                    "Обновились: 2 из 3",
+                    listOf("Рудаков С. · SM-S942B" to "старая версия 3.0.6", "Мой ключ · V2339" to "обновлено, 3.0.7", "Назаров С. · 23049PCD8G" to "обновлено, 3.0.7"),
+                    onDismiss = {}, onReset = {}, initialOpen = 0,
+                    details = {
+                        com.wdtt.client.ui.server.dropDetails(
+                            "сбоев связи: 2 · в белых списках 12 мин · без связи 3 мин · обрывов 4",
+                            com.wdtt.client.lite.ReportDigest.Device(
+                                "2026-12-31 10:00", "3.0.7",
+                                com.wdtt.client.lite.ReportDigest.causes(listOf("2026/12/31 10:00:00.000 [СБОЙ СВЯЗИ] обрыв · network is unreachable"), "samsung"),
+                                false, listOf("10:00 обрыв · длительность 1 мин · итог: связь есть · сеть: мобильная · белые списки: да"),
+                            ),
+                            loaded = true, failed = false,
+                        )
+                    },
+                )
+            }
+        }
+        compose.mainClock.advanceTimeBy(1500)
+        com.github.takahirom.roborazzi.captureScreenRoboImage("build/outputs/roborazzi/tile_dialog.png")
+    }
+
     @Test fun serverSummary() {
         val dev = { streams: Int, report: String -> ObsDevice("d$streams", "Samsung", "2.2.70", streams > 0, 0, 0, 0, streams = streams, report = report, reportAt = 1L) }
         val keys = listOf(

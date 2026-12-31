@@ -3,6 +3,7 @@ package com.wdtt.client.lite
 import android.content.Context
 import android.net.ConnectivityManager
 import com.wdtt.client.NetworkDns
+import com.wdtt.client.TunnelManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -69,7 +70,7 @@ object SiteCheck {
 
     /** Коротко по-русски для списка. */
     fun words(o: Outcome): String = when (o.reason) {
-        Reason.OK -> "открывается, ${o.ms} мс"
+        Reason.OK -> "открывается за ${String.format(java.util.Locale("ru"), "%.1f", o.ms / 1000.0)} с"
         Reason.DNS -> "не нашёлся адрес (DNS)"
         Reason.NO_CONNECT -> "соединение не установлено"
         Reason.NO_ROUTE -> "нет маршрута"
@@ -84,7 +85,8 @@ object SiteCheck {
     suspend fun run(context: Context, tunnelUp: Boolean): List<Row> = coroutineScope {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val network = cm?.let { NetworkDns.underlyingNetwork(it) }
-        val proxy = if (tunnelUp) AppUpdate.TUNNEL_PROXY.split(':').let { Proxy(Proxy.Type.HTTP, InetSocketAddress(it[0], it[1].toInt())) } else null
+        // Внутренний прокси есть только в RAW; в остальных режимах через туннель проверить нечем.
+        val proxy = if (tunnelUp && TunnelManager.isRawTunModeActive()) AppUpdate.TUNNEL_PROXY.split(':').let { Proxy(Proxy.Type.HTTP, InetSocketAddress(it[0], it[1].toInt())) } else null
         SITES.map { site ->
             async(Dispatchers.IO) {
                 val direct = network?.let { n -> probe(site.url) { url -> n.openConnection(url) as HttpURLConnection } }
@@ -107,7 +109,8 @@ object SiteCheck {
             conn = open(URL(address)).apply {
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
-                instanceFollowRedirects = true
+                // Переадресация — уже ответ сайта; чужой адрес прокси не пропустит.
+                instanceFollowRedirects = false
                 useCaches = false
                 setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0 Mobile Safari/537.36")
             }

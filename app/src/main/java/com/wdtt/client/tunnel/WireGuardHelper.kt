@@ -141,9 +141,7 @@ class WireGuardHelper(context: Context) {
                 val wgDns = runCatching { parsedConfig.`interface`.dnsServers.mapNotNull { it.hostAddress } }.getOrDefault(emptyList())
                 val bypass = BypassRoutes.buildAllowedIps(bypassRaw, appContext, dnsIps = wgDns)
                 lastBypassRaw = bypassRaw
-                if (BlockedOnly.applied) {
-                    TunnelManager.addNetworkLog("[МАРШРУТ] Только заблокированное: ${bypass.excludeCount} сетей через туннель, остальное напрямую")
-                } else if (bypass.excludeCount > 0) {
+                if (bypass.excludeCount > 0) {
                     TunnelManager.addNetworkLog("[ОБХОД] Мимо туннеля: ${bypass.excludeCount} сетей, маршрутов VPN: ${bypass.allowedIps.count { it == ',' } + 1}")
                 }
                 if (bypass.unresolved.isNotEmpty()) {

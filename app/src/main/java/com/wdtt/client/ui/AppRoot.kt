@@ -26,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.wdtt.client.SettingsStore
-import com.wdtt.client.ui.components.layout.ArdttBackdrop
 import com.wdtt.client.ui.components.layout.ArdttNavItem
 import com.wdtt.client.ui.components.layout.ArdttNavigationBar
 
@@ -144,6 +143,9 @@ fun AppRoot(settingsStore: SettingsStore) {
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
             key = { pageRoutes[it] },
+            // 3.0.7: все вкладки собраны заранее и не разбираются — иначе при переходе
+            // соседняя вкладка строилась прямо во время движения, и оно дёргалось.
+            beyondViewportPageCount = pageRoutes.size,
             // Поверх открыты профили (режим пользователя) — вкладки под ними не листаются.
             userScrollEnabled = route in pageRoutes,
         ) { page -> screen(pageRoutes[page]) }
