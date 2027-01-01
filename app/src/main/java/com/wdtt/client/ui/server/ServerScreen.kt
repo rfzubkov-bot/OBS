@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.server
 
+import com.wdtt.client.ui.rememberFold
 import com.wdtt.client.lite.ReportDigest
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
@@ -327,7 +328,7 @@ private fun LogButtons() {
 private fun DomainEditor(server: OwnServer) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var open by remember { mutableStateOf(false) }
+    var open by rememberFold()
     var note by remember { mutableStateOf<String?>(null) }
     if (server.domain.isBlank()) {
         Hint("Ключи клиентов указывают на IP. При переезде на другой сервер клиентам придётся отправить новые ключи. С доменом этого не нужно.", Warn)
@@ -1442,7 +1443,7 @@ private fun KeyDevices(server: OwnServer, key: ObsKey, onUnbind: (String) -> Uni
 /** Сбои телефона за сутки понятными словами; свёрнуто, разбор грузится при раскрытии. */
 @Composable
 internal fun DeviceFailures(d: ObsDevice, digest: ReportDigest.Device?, loaded: Boolean, error: String?, onOpen: () -> Unit) {
-    var open by androidx.compose.runtime.saveable.rememberSaveable(d.id) { mutableStateOf(false) }
+    var open by rememberFold(d.id)
     val short = d.report.split(" · ").filter { it.startsWith("сбоев связи") || it.startsWith("обрывов") || it.startsWith("без связи") }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth()) {

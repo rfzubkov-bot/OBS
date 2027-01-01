@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.apps
 
+import com.wdtt.client.ui.rememberFold
 import androidx.compose.foundation.clickable
 import android.content.Context
 import android.content.pm.ApplicationInfo
@@ -254,7 +255,7 @@ fun AppsScreen(settingsStore: SettingsStore) {
                 }
                 // 3.0.7: переключатели свёрнуты в одну карточку, чтобы приложения были выше.
                 item(key = "rules") {
-                    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                    var open by rememberFold()
                     val ruDirect by settingsStore.ruDirect.collectAsStateWithLifecycle(true)
                     val blockQuic by settingsStore.blockQuic.collectAsStateWithLifecycle(true)
                     Column(Modifier.ruleCard(), verticalArrangement = Arrangement.spacedBy(2.dp)) {

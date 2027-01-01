@@ -148,7 +148,12 @@ fun AppRoot(settingsStore: SettingsStore) {
             beyondViewportPageCount = pageRoutes.size,
             // Поверх открыты профили (режим пользователя) — вкладки под ними не листаются.
             userScrollEnabled = route in pageRoutes,
-        ) { page -> screen(pageRoutes[page]) }
+        ) { page ->
+            // Сворачиваем плитки, когда вкладка уже уехала с экрана.
+            androidx.compose.runtime.CompositionLocalProvider(LocalTabShown provides (pagerState.settledPage == page)) {
+                screen(pageRoutes[page])
+            }
+        }
         // В режиме пользователя профили — не вкладка: открываются поверх (из «+» и «Профили»).
         androidx.compose.animation.AnimatedVisibility(
             visible = route !in pageRoutes,

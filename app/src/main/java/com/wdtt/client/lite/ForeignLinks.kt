@@ -58,7 +58,9 @@ object ForeignLinks {
                 Regex("(?i)(^|[^a-z])($sc://)").find(t)?.groups?.get(2)?.range?.first
             }.minOrNull()
             if (start != null) {
-                val link = t.substring(start).substringBefore(' ').trimEnd('.', ',', ';', ')', ']', '»', '"', '\'')
+                // 4.0.0: строка целиком ключ — всё после # это его название, пробелы в нём не конец ссылки.
+                val whole = start == 0 && t.contains('#') && ' ' !in t.substringBefore('#')
+                val link = if (whole) t else t.substring(start).substringBefore(' ').trimEnd('.', ',', ';', ')', ']', '»', '"', '\'')
                 ProxyLinks.profile(link)?.let { return it }
             }
         }

@@ -80,7 +80,7 @@ object ProxyLinks {
     private fun hostPort(host: String, port: Int) = if (host.contains(':')) "[$host]:$port" else "$host:$port"
 
     private fun fragment(link: String): String =
-        if (!link.contains('#')) "" else runCatching { URLDecoder.decode(link.substringAfter('#'), "UTF-8").trim() }.getOrDefault("")
+        if (!link.contains('#')) "" else runCatching { URLDecoder.decode(link.substringAfter('#'), "UTF-8").trim() }.getOrDefault(link.substringAfter('#').trim())
 
     private fun b64(s: String): String? = runCatching {
         var x = s.trim().replace('-', '+').replace('_', '/')

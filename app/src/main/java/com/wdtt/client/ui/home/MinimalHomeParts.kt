@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.home
 
+import com.wdtt.client.ui.rememberFold
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.AnimatedVisibility
@@ -93,7 +94,7 @@ internal fun NetTimeCard(
     modifier: Modifier = Modifier,
 ) {
     val p = Mini.palette()
-    var open by rememberSaveable { mutableStateOf(false) }
+    var open by rememberFold()
     val elapsed = rememberElapsed(sinceMs, connected)
     val density = androidx.compose.ui.platform.LocalDensity.current
     MCard(

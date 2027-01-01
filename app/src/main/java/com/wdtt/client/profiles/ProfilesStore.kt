@@ -81,7 +81,7 @@ data class ProfileSubscription(
 
     companion object {
         const val DEFAULT_AUTO_HOURS = 12
-        val AUTO_HOURS = listOf(6, 12, 24)
+        val AUTO_HOURS = listOf(1, 3, 6, 12, 24)
     }
 }
 
@@ -104,6 +104,8 @@ internal fun mergeSubscription(
         if (match[i] == null) free.firstOrNull { same(it, f) }?.let { match[i] = it; free.remove(it) }
     }
     pass { a, b -> a.kind == b.kind && a.peer == b.peer && a.password == b.password }
+    // Тот же ключ с другим названием (хвост ссылки после #).
+    pass { a, b -> a.kind == b.kind && a.peer == b.peer && a.password.substringBefore('#') == b.password.substringBefore('#') }
     pass { a, b -> a.kind == b.kind && a.name == b.name }
     val save = fresh.mapIndexed { i, f ->
         val was = match[i]
@@ -361,7 +363,8 @@ class ProfilesStore(context: Context) {
     /** Обновляет подписки, у которых подошёл их собственный срок. */
     suspend fun refreshDueSubscriptions() = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        subscriptions.first().filter { it.isDue(now) }.forEach { refreshSubscription(it.id) }
+        // Запас 5 минут: часовая задача приходит неточно, иначе «раз в час» стало бы «раз в два».
+        subscriptions.first().filter { it.isDue(now + 5 * 60_000L) }.forEach { refreshSubscription(it.id) }
     }
 
     suspend fun renameSubscription(id: String, name: String) = withContext(Dispatchers.IO) {

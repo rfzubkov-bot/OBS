@@ -118,7 +118,7 @@ class LiteSettings(context: Context) {
     suspend fun savePauseOnWeak(on: Boolean) = store.edit { it[PAUSE_ON_WEAK] = on }
 
     /** 3.0.8, эксперимент: дробить первый запрос к TURN по TCP. */
-    val turnSplit: Flow<Boolean> = store.data.map { it[TURN_SPLIT] ?: false }
+    val turnSplit: Flow<Boolean> = store.data.map { it[TURN_SPLIT] ?: true }
     suspend fun saveTurnSplit(on: Boolean) = store.edit { it[TURN_SPLIT] = on }
 
     /** 3.0.8: прокси для своей сети вместо VPN на этом телефоне. */

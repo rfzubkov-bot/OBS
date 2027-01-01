@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.profiles
 
+import com.wdtt.client.ui.rememberFold
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -57,7 +58,7 @@ internal fun ProfileControls(settingsStore: SettingsStore, profile: ConnectionPr
     val dns by settingsStore.vpnDns.collectAsStateWithLifecycle("server")
     val obsRaw by lite.obsRaw.collectAsStateWithLifecycle(true)
     val weakPause by lite.pauseOnWeak.collectAsStateWithLifecycle(true)
-    val turnSplit by lite.turnSplit.collectAsStateWithLifecycle(false)
+    val turnSplit by lite.turnSplit.collectAsStateWithLifecycle(true)
     val lanProxy by lite.lanProxy.collectAsStateWithLifecycle(false)
     val restartHours by lite.restartHours.collectAsStateWithLifecycle(0)
     var logsOpen by remember { mutableStateOf(false) }
@@ -79,7 +80,7 @@ internal fun ProfileControls(settingsStore: SettingsStore, profile: ConnectionPr
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Свёрнуто по умолчанию, как карточка подписки: в шапке — что сейчас выбрано.
-        var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        var open by rememberFold()
         com.wdtt.client.ui.minimal.MCard(Modifier.fillMaxWidth()) {
             androidx.compose.foundation.layout.Row(
                 Modifier.fillMaxWidth()

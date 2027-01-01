@@ -11,7 +11,7 @@ import androidx.work.WorkerParameters
 import com.wdtt.client.ProfilesStore
 import java.util.concurrent.TimeUnit
 
-/** Раз в час смотрит, у каких подписок подошёл срок (6, 12 или 24 ч), и обновляет их. */
+/** Раз в час смотрит, у каких подписок подошёл срок (1, 3, 6, 12 или 24 ч), и обновляет их. */
 class SubscriptionWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         runCatching { ProfilesStore(applicationContext).refreshDueSubscriptions() }

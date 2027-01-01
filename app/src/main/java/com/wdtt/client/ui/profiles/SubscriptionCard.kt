@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.profiles
 
+import com.wdtt.client.ui.rememberFold
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -64,6 +65,25 @@ internal fun subscriptionLine(sub: ProfileSubscription, keys: Int, now: Long): S
     return "$keys ${keysWord(keys)} · $updated · $auto"
 }
 
+/**
+ * 4.0.0: после замера пинга ключи идут от лучшего к худшему, не ответившие — в конце.
+ * В свёрнутой карточке выбранный ключ виден всегда: не вошёл в первые — занимает последнее место.
+ */
+internal fun subscriptionKeys(
+    keys: List<ConnectionProfile>,
+    pings: Map<String, Long>,
+    activeId: String,
+    expanded: Boolean,
+): List<ConnectionProfile> {
+    // Пока идёт замер (0), строки не прыгают.
+    val measured = keys.any { it.id in pings } && keys.none { pings[it.id] == 0L }
+    val sorted = if (measured) keys.sortedBy { k -> pings[k.id]?.takeIf { it > 0 } ?: Long.MAX_VALUE } else keys
+    if (expanded || sorted.size <= COLLAPSED_KEYS) return sorted
+    val top = sorted.take(COLLAPSED_KEYS)
+    val active = sorted.firstOrNull { it.id == activeId }
+    return if (active == null || active in top) top else top.dropLast(1) + active
+}
+
 /** «12,0 из 100 ГБ»; пусто, если сервер лимит не сообщил. */
 internal fun subscriptionTraffic(sub: ProfileSubscription): String {
     if (sub.trafficLimitMb <= 0.0) return ""
@@ -90,7 +110,7 @@ internal fun SubscriptionCard(
     actions: SubscriptionActions,
     onKey: (String) -> Unit,
 ) {
-    var expanded by rememberSaveable(sub.id) { mutableStateOf(false) }
+    var expanded by rememberFold(sub.id)
     var menu by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
     val muted = scheme.onSurfaceVariant
@@ -128,8 +148,7 @@ internal fun SubscriptionCard(
             Text("Не обновилась: ${sub.lastSyncError}", style = MaterialTheme.typography.bodySmall, color = scheme.error)
         }
         // Выбранный ключ виден и у свёрнутой подписки.
-        val shown = if (expanded || keys.size <= COLLAPSED_KEYS) keys
-        else keys.sortedByDescending { it.id == activeId }.take(COLLAPSED_KEYS)
+        val shown = subscriptionKeys(keys, pings, activeId, expanded)
         shown.forEach { p ->
             Row(
                 Modifier.fillMaxWidth().clickable(onClickLabel = "Открыть сведения о ключе") { onKey(p.id) }.padding(vertical = 10.dp),
@@ -169,6 +188,7 @@ internal fun SubscriptionCard(
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun SubscriptionSettingsDialog(
     sub: ProfileSubscription,
@@ -186,7 +206,7 @@ internal fun SubscriptionSettingsDialog(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SwitchLine("Автообновление", if (auto) "Раз в $hours ч" else "Только вручную", auto) { auto = it }
-            if (auto) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (auto) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ProfileSubscription.AUTO_HOURS.forEach { h -> MChip("$h ч", selected = hours == h, onClick = { hours = h }) }
             }
             SwitchLine(

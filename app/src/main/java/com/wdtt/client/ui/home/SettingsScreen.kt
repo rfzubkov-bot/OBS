@@ -1,5 +1,6 @@
 package com.wdtt.client.ui.home
 
+import com.wdtt.client.ui.rememberFold
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.AnimatedContent
@@ -579,7 +580,7 @@ internal fun SwitchLine(title: String, checked: Boolean, onChange: (Boolean) -> 
 /** Описание настройки: свёрнуто, раскрывается по нажатию (п. 16). */
 @Composable
 internal fun FoldedHint(text: String) {
-    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var open by rememberFold()
     Column {
         Row(
             Modifier
